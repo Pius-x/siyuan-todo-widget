@@ -293,6 +293,15 @@ class TodoWidgetPlugin extends Plugin {
             }
             this.helper = null;
         }
+        // 清理 %TEMP% 里的 helper 副本（进程刚 kill，失败就留给下次启动清理）
+        if (this.helperTempPath) {
+            try {
+                fs.unlinkSync(this.helperTempPath);
+            } catch (e) {
+                // 忽略
+            }
+            this.helperTempPath = null;
+        }
     }
 
     /** 顶栏图标替换为插件自己的图标样式（与「已下载」图标同款：蓝勾 + 三条线） */
@@ -535,7 +544,11 @@ class TodoWidgetPlugin extends Plugin {
         }
     }
 
-    /** 启动常驻 helper（SetParent 切换 ~1ms，替代每次启动 PowerShell 的数百毫秒开销） */
+    /**
+     * 启动常驻 helper（SetParent 切换 ~1ms）。
+     * 注意：Windows 上运行中的 exe 会锁定自身文件，若直接从插件目录 spawn，
+     * 卸载插件时目录会因 exe 被占用而删不掉（残留文件）。所以先复制到 %TEMP% 再运行。
+     */
     startHelper() {
         try {
             const exePath = path.join(window.siyuan.config.system.workspaceDir, "data", "plugins", PLUGIN_NAME, "siyuan-todo-helper.exe");
@@ -543,8 +556,28 @@ class TodoWidgetPlugin extends Plugin {
                 this.helper = null;
                 return;
             }
+            const os = require("os");
+            const tempDir = os.tmpdir();
+            // 清理上次会话残留的 helper 副本（被占用的跳过，不影响本次）
+            try {
+                for (const name of fs.readdirSync(tempDir)) {
+                    if (name.indexOf("siyuan-todo-helper-") === 0 && name.endsWith(".exe")) {
+                        try {
+                            fs.unlinkSync(path.join(tempDir, name));
+                        } catch (e) {
+                            // 旧进程仍占用，忽略
+                        }
+                    }
+                }
+            } catch (e) {
+                // 目录不可读时忽略
+            }
+            const mainPid = this.remote && this.remote.process ? this.remote.process.pid : process.pid;
+            const runExe = path.join(tempDir, "siyuan-todo-helper-" + mainPid + ".exe");
+            fs.copyFileSync(exePath, runExe);
             const {spawn} = require("child_process");
-            const helper = spawn(exePath, [], {windowsHide: true});
+            const helper = spawn(runExe, [], {windowsHide: true});
+            this.helperTempPath = runExe;
             helper.on("error", () => {
                 if (this.helper === helper) {
                     this.helper = null;
