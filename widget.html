@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌面待办</title>
+<style>
+  :root {
+    --bg: rgba(24, 25, 30, 0.95);
+    --bg-solid: #1a1b20;
+    --fg: #e8e8ea;
+    --fg-dim: #8e9096;
+    --fg-faint: #6d6f76;
+    --line: rgba(255, 255, 255, 0.07);
+    --hover: rgba(255, 255, 255, 0.055);
+    --accent: #4d9fff;
+    --radius: 12px;
+    --panel-bg: #232429;
+    --solid-bg: #16171c;
+    --card-border: rgba(255, 255, 255, 0.09);
+    --input-bg: rgba(255, 255, 255, 0.05);
+    --input-bg-focus: rgba(255, 255, 255, 0.07);
+    --input-bg-strong: rgba(255, 255, 255, 0.06);
+    --input-border: rgba(255, 255, 255, 0.1);
+    --scrollbar: rgba(255, 255, 255, 0.12);
+    --scrollbar-hover: rgba(255, 255, 255, 0.2);
+    --divider: rgba(255, 255, 255, 0.045);
+    --checkbox-border: rgba(255, 255, 255, 0.3);
+    --checkbox-hover: rgba(255, 255, 255, 0.65);
+    --code-bg: rgba(255, 255, 255, 0.08);
+    --chip-bg: rgba(255, 255, 255, 0.05);
+    --chip-active: rgba(255, 255, 255, 0.12);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+  /* 亮色主题：跟随思源外观模式（data-theme 由主进程推送） */
+  :root[data-theme="light"] {
+    --bg: rgba(250, 250, 252, 0.95);
+    --panel-bg: #ffffff;
+    --solid-bg: #ffffff;
+    --fg: #1f2328;
+    --fg-dim: #5b626a;
+    --fg-faint: #8a9199;
+    --line: rgba(0, 0, 0, 0.08);
+    --hover: rgba(0, 0, 0, 0.045);
+    --card-border: rgba(0, 0, 0, 0.1);
+    --input-bg: rgba(0, 0, 0, 0.04);
+    --input-bg-focus: rgba(0, 0, 0, 0.06);
+    --input-bg-strong: rgba(0, 0, 0, 0.05);
+    --input-border: rgba(0, 0, 0, 0.12);
+    --scrollbar: rgba(0, 0, 0, 0.18);
+    --scrollbar-hover: rgba(0, 0, 0, 0.3);
+    --divider: rgba(0, 0, 0, 0.06);
+    --checkbox-border: rgba(0, 0, 0, 0.3);
+    --checkbox-hover: rgba(0, 0, 0, 0.55);
+    --code-bg: rgba(0, 0, 0, 0.06);
+    --chip-bg: rgba(0, 0, 0, 0.04);
+    --chip-active: rgba(0, 0, 0, 0.09);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+    --accent: #2f7cf6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: transparent; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    color: var(--fg);
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  .card {
+    position: relative;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  /* 避免程序化聚焦时按钮显示焦点环（只在键盘导航时保留可见性） */
+  button:focus { outline: none; }
+
+  /* 标题栏（可拖动窗口） */
+  .titlebar {
+    flex: none;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px 0 16px;
+    border-bottom: 1px solid var(--line);
+    cursor: move;
+  }
+  .titlebar button { cursor: pointer; }
+  .title-actions { display: flex; align-items: center; gap: 2px; }
+  .title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .title .chev { font-size: 11px; color: var(--fg-dim); margin-top: 2px; }
+  .titlebar button, .menu, .menu * { -webkit-app-region: no-drag; }
+  .icon-btn {
+    width: 30px; height: 30px;
+    display: flex; align-items: center; justify-content: center;
+    border: none; background: transparent; color: var(--fg-dim);
+    font-size: 18px; border-radius: 7px; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--fg); }
+
+  /* 更多菜单 */
+  .menu {
+    position: absolute; top: 42px; right: 10px; z-index: 30;
+    min-width: 132px; padding: 5px;
+    background: var(--panel-bg); border: 1px solid var(--input-border);
+    border-radius: 9px; box-shadow: var(--shadow);
+  }
+  .menu[hidden] { display: none; }
+  .menu div {
+    padding: 8px 11px; font-size: 13px; color: var(--fg);
+    border-radius: 6px; cursor: pointer;
+  }
+  .menu div:hover { background: var(--hover); }
+  .menu div.danger { color: #ff7b72; }
+  .menu div.active-filter { color: var(--accent); }
+  .filter-menu {
+    top: 44px; left: 12px; right: auto;
+    min-width: 148px;
+  }
+  .title .chev {
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 15px;
+    line-height: 1;
+    margin-left: 2px;
+  }
+  .title .chev:hover { background: var(--hover); color: var(--fg); }
+
+  /* 添加任务 */
+  .composer {
+    flex: none;
+    display: flex; align-items: center; gap: 8px;
+    margin: 10px 12px 4px;
+    padding: 0 11px;
+    height: 38px;
+    background: var(--input-bg);
+    border: 1px solid transparent;
+    border-radius: 9px;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .composer:focus-within { border-color: rgba(77, 159, 255, 0.5); background: var(--input-bg-focus); }
+  .composer .plus { color: var(--fg-dim); font-size: 16px; line-height: 1; }
+  .composer input {
+    flex: 1; min-width: 0;
+    background: transparent; border: none; outline: none;
+    color: var(--fg); font-size: 13.5px; font-family: inherit;
+    user-select: text;
+  }
+  .composer input::placeholder { color: var(--fg-faint); }
+
+  /* 任务列表 */
+  .list {
+    flex: 1;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 6px 8px 8px;
+  }
+  .list::-webkit-scrollbar { width: 6px; }
+  .list::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; }
+  .list::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
+
+  .task {
+    display: flex; align-items: flex-start; gap: 11px;
+    padding: 10px 9px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--divider);
+    cursor: pointer;
+    transition: background 0.12s, opacity 0.25s, transform 0.25s, max-height 0.25s, padding 0.25s;
+    max-height: 120px;
+  }
+  /* 只有新出现的行才播放入场动画：列表重建（完成后本地移除/刷新）时已有行不重播，避免整列表闪一下 */
+  .task.enter { animation: fadeIn 0.18s ease; }
+  .task:last-child { border-bottom: none; }
+  .task:hover { background: var(--hover); }
+  .task.done { opacity: 0; transform: translateX(14px); }
+  .task.removing { max-height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; } }
+
+  .checkbox {
+    flex: none;
+    width: 19px; height: 19px;
+    margin-top: 1px;
+    border: 1.6px solid var(--checkbox-border);
+    border-radius: 50%;
+    cursor: pointer;
+    position: relative;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  /* 圆环颜色 = 任务状态色（点击仍是完成） */
+  .checkbox[data-status="待处理"] { border-color: rgba(59, 158, 255, 0.75); }
+  .checkbox[data-status="延迟"] { border-color: rgba(245, 166, 35, 0.85); }
+  .checkbox:hover { border-color: var(--checkbox-hover); }
+  .task.done .checkbox {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .task.done .checkbox::after {
+    content: "";
+    position: absolute;
+    left: 6px; top: 2.5px;
+    width: 4px; height: 8px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .task-text {
+    flex: 1; min-width: 0;
+    font-size: 14.5px; line-height: 1.5;
+    color: var(--fg);
+    word-break: break-word;
+    user-select: text;
+  }
+  .task-text a { color: var(--accent); text-decoration: none; }
+  .task-text a:hover { text-decoration: underline; }
+  .task-text code {
+    background: var(--code-bg);
+    padding: 1px 5px; border-radius: 4px;
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px;
+  }
+  .task-text strong { font-weight: 600; }
+
+  /* 状态栏 */
+  .statusbar {
+    flex: none;
+    height: 30px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px; color: var(--fg-faint);
+  }
+  .mode-dot { display: inline-flex; align-items: center; gap: 5px; }
+  .mode-dot::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--fg-faint);
+  }
+  .mode-dot.live::before { background: #3fb950; }
+  .mode-dot.demo::before { background: #d29922; }
+  .mode-dot.error::before { background: #f85149; }
+  .mode-dot.error { color: #f85149; }
+
+  /* 添加任务展开按钮 */
+  .expand-btn {
+    flex: none;
+    width: 26px; height: 26px;
+    display: flex; align-items: center; justify-content: center;
+    border: none; background: transparent; color: var(--fg-dim);
+    border-radius: 6px; cursor: pointer;
+  }
+  .expand-btn:hover { background: var(--hover); color: var(--fg); }
+
+  /* 任务详情面板 */
+  .detail {
+    position: absolute; inset: 0; z-index: 45;
+    background: var(--solid-bg);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .detail[hidden] { display: none; }
+  .detail-top {
+    display: flex; align-items: center; gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .detail-back {
+    width: 28px; height: 28px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    border: none; background: transparent; color: var(--fg-dim);
+    border-radius: 7px; cursor: pointer;
+  }
+  .detail-back:hover { background: var(--hover); color: var(--fg); }
+  .detail-date-btn {
+    width: 28px; height: 28px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--input-border);
+    border-radius: 7px; background: transparent;
+    color: var(--fg-dim); cursor: pointer;
+  }
+  .detail-date-btn:hover { background: var(--hover); color: var(--fg); }
+  .detail-date-btn.active { color: var(--accent); border-color: rgba(77, 159, 255, 0.5); }
+  .status-select {
+    display: flex; align-items: center; gap: 7px;
+    padding: 4px 8px; border-radius: 6px; cursor: pointer;
+    font-size: 12.5px; color: var(--fg-dim);
+  }
+  .status-select:hover { background: var(--hover); color: var(--fg); }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #3b9eff; flex: none;
+  }
+  .status-menu { bottom: 46px; left: 12px; top: auto; min-width: 132px; }
+  .status-menu div { display: flex; align-items: center; gap: 8px; }
+  .date-picker {
+    position: absolute; opacity: 0; pointer-events: none;
+    width: 1px; height: 1px;
+  }
+  .detail-priority {
+    margin-left: auto;
+    display: flex; gap: 2px;
+    background: var(--input-bg);
+    border-radius: 7px; padding: 2px;
+  }
+  .detail-priority button {
+    height: 22px; padding: 0 8px;
+    border: none; background: transparent; color: var(--fg-dim);
+    font-size: 12px; border-radius: 5px; cursor: pointer;
+    font-family: inherit;
+  }
+  .detail-priority button.active { background: var(--chip-active); color: var(--fg); }
+  .detail-priority button.active[data-p="高"] { background: rgba(248, 81, 73, 0.16); color: #f85149; }
+  .detail-priority button.active[data-p="中"] { background: rgba(245, 166, 35, 0.16); color: #f5a623; }
+  .detail-priority button.active[data-p="低"] { background: rgba(142, 144, 150, 0.16); color: var(--fg-dim); }
+  .detail-title {
+    width: 100%;
+    background: transparent; border: none; outline: none;
+    color: var(--accent); font-size: 17px; font-weight: 600;
+    font-family: inherit; padding: 2px 0;
+    user-select: text;
+  }
+  .detail-content {
+    flex: 1;
+    background: transparent; border: none; outline: none; resize: none;
+    color: var(--fg); font-size: 13.5px; line-height: 1.6;
+    font-family: inherit;
+    user-select: text;
+  }
+  .detail-content::placeholder { color: var(--fg-faint); }
+  .detail-bottom {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .detail-bucket { font-size: 12.5px; color: var(--fg-dim); }
+  .detail-actions { display: flex; gap: 8px; }
+  .detail-del {
+    height: 30px; padding: 0 12px;
+    border: 1px solid var(--input-border); border-radius: 7px;
+    background: transparent; color: #ff7b72; font-size: 12.5px; cursor: pointer;
+    font-family: inherit;
+  }
+  .detail-del:hover { background: rgba(255, 123, 114, 0.1); }
+  .detail-done {
+    height: 30px; padding: 0 16px;
+    border: none; border-radius: 7px;
+    background: var(--accent); color: #fff; font-size: 12.5px; cursor: pointer;
+    font-family: inherit;
+  }
+  .detail-done:hover { background: #3f8ae6; }
+
+  /* 设置面板 */
+  .settings {
+    position: absolute; inset: 0; z-index: 40;
+    background: var(--solid-bg);
+    padding: 18px 18px 14px;
+    display: flex; flex-direction: column; gap: 14px;
+    border-radius: var(--radius);
+  }
+  .settings[hidden] { display: none; }
+  .settings h2 { font-size: 14px; font-weight: 600; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--fg-dim); }
+  .field input {
+    height: 34px; padding: 0 10px;
+    background: var(--input-bg-strong);
+    border: 1px solid var(--input-border);
+    border-radius: 7px; color: var(--fg);
+    font-size: 13px; font-family: inherit; outline: none;
+    user-select: text;
+  }
+  .field input:focus { border-color: rgba(77, 159, 255, 0.5); }
+  .field input[type="range"] {
+    height: 20px; padding: 0; border: none; background: transparent;
+    accent-color: var(--accent); cursor: pointer;
+  }
+  .field select {
+    height: 34px; padding: 0 8px;
+    background: var(--input-bg-strong);
+    border: 1px solid var(--input-border);
+    border-radius: 7px; color: var(--fg);
+    font-size: 13px; font-family: inherit; outline: none; cursor: pointer;
+  }
+  .field select:focus { border-color: rgba(77, 159, 255, 0.5); }
+  /* 主题选择：按钮组（原生 select 的下拉在暗色主题下白字白底不可读） */
+  .theme-group { display: flex; gap: 6px; }
+  .theme-group button {
+    flex: 1; height: 32px;
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
+    color: var(--fg-dim); font-size: 12.5px; font-family: inherit;
+    border-radius: 7px; cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .theme-group button:hover { color: var(--fg); }
+  .theme-group button.active {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+  /* 刷新按钮旋转：只转图标（按钮边框不动），点击后至少转一圈，刷新完成停止 */
+  #refreshBtn .icon-refresh { display: inline-block; line-height: 1; }
+  #refreshBtn.spinning .icon-refresh { animation: refreshSpin 0.6s linear infinite; }
+  @keyframes refreshSpin { to { transform: rotate(360deg); } }
+  .check-row {
+    display: flex; align-items: center; gap: 9px;
+    font-size: 13px; color: var(--fg); cursor: pointer;
+  }
+  .check-row input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .check-row .sub { font-size: 11.5px; color: var(--fg-faint); }
+  body.no-drag .titlebar { -webkit-app-region: no-drag; }
+  .settings .hint { font-size: 11.5px; color: var(--fg-faint); line-height: 1.6; }
+  .settings .hint b { color: var(--fg-dim); font-weight: 600; }
+  .settings .actions { margin-top: auto; display: flex; gap: 8px; justify-content: flex-end; }
+  .btn {
+    height: 32px; padding: 0 16px;
+    border-radius: 7px; border: 1px solid var(--input-border);
+    background: transparent; color: var(--fg); font-size: 13px; cursor: pointer;
+    font-family: inherit;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #3f8ae6; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <header class="titlebar">
+      <div class="title"><span id="titleText">全部</span> <span class="chev" id="filterBtn" title="筛选">▾</span></div>
+      <div class="title-actions">
+        <button class="icon-btn" id="refreshBtn" title="刷新"><span class="icon-refresh">↻</span></button>
+        <button class="icon-btn" id="moreBtn" title="更多">⋯</button>
+      </div>
+    </header>
+
+    <div class="menu filter-menu" id="filterMenu" hidden>
+      <div data-f="">全部</div>
+      <div data-f="today">今天到期</div>
+      <div data-f="week">近七天到期</div>
+      <div data-f="high">高优先级</div>
+      <div data-f="medium">中优先级</div>
+      <div data-f="low">低优先级</div>
+    </div>
+
+    <div class="menu" id="menu" hidden>
+      <div data-act="refresh">刷新</div>
+      <div data-act="settings">设置</div>
+      <div data-act="hide">隐藏窗口</div>
+    </div>
+
+    <div class="composer">
+      <span class="plus">+</span>
+      <input id="addInput" type="text" placeholder="添加任务" autocomplete="off" spellcheck="false">
+      <button class="expand-btn" id="addExpand" title="展开详情">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M6 2H2v4M10 14h4v-4M2 2l5 5M14 14l-5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="list" id="list"></div>
+
+    <footer class="statusbar">
+      <span id="count">0 项未完成</span>
+      <span class="mode-dot" id="modeDot">演示数据</span>
+    </footer>
+
+    <div class="detail" id="detail" hidden>
+      <div class="detail-top">
+        <button class="detail-back" id="detailBack" title="返回">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button class="detail-date-btn" id="detailDateBtn" title="设置截止日期">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <circle cx="8" cy="8.8" r="5.4"/>
+            <path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M2.6 3.2L4.2 1.7M13.4 3.2L11.8 1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <input type="date" id="detailDate" class="date-picker" tabindex="-1">
+        <div class="detail-priority" id="detailPriority">
+          <button data-p="高">高</button>
+          <button data-p="中">中</button>
+          <button data-p="低">低</button>
+        </div>
+      </div>
+      <div class="menu status-menu" id="statusMenu" hidden>
+        <div data-s="待处理"><span class="status-dot" style="background:#3b9eff"></span>待处理</div>
+        <div data-s="延迟"><span class="status-dot" style="background:#f5a623"></span>延迟</div>
+        <div data-s="已完成"><span class="status-dot" style="background:#3fb950"></span>已完成</div>
+        <div data-s="已取消"><span class="status-dot" style="background:#8e9096"></span>已取消</div>
+      </div>
+      <input class="detail-title" id="detailTitle" placeholder="标题" spellcheck="false">
+      <textarea class="detail-content" id="detailContent" placeholder="+ 输入内容" spellcheck="false"></textarea>
+      <div class="detail-bottom">
+        <div class="status-select" id="statusSelect" title="切换状态">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">待处理</span>
+        </div>
+        <div class="detail-actions">
+          <button class="detail-del" id="detailDelete" title="删除任务">删除</button>
+          <button class="detail-done" id="detailDone">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings" id="settings" hidden>
+      <h2>设置</h2>
+      <div class="field">
+        <label>任务数据库块 ID</label>
+        <input id="cfgBlockId" type="text" placeholder="例如 20240101120000-abcdefg" spellcheck="false">
+      </div>
+      <div class="field">
+        <label>主题</label>
+        <div class="theme-group" id="cfgTheme">
+          <button type="button" data-t="auto" class="active">跟随思源</button>
+          <button type="button" data-t="dark">暗色</button>
+          <button type="button" data-t="light">亮色</button>
+        </div>
+      </div>
+      <div class="hint">
+        在思源数据库上右键块标 → <b>复制</b> → <b>ID</b>，粘贴到这里。<br>
+        留空则为演示模式（不写入思源）。插件会自动补建任务字段并排版。<br>
+        每 30 秒自动刷新，任务有变化才重绘。
+      </div>
+      <button class="btn" id="initFieldsBtn" style="align-self:flex-start">初始化数据库字段</button>
+      <div class="actions">
+        <button class="btn" id="settingsCancel">取消</button>
+        <button class="btn primary" id="settingsSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const CH = "siyuan-todo-widget";
+  const isElectron = typeof require === "function";
+  let ipcRenderer;
+
+  if (isElectron) {
+    ipcRenderer = require("electron").ipcRenderer;
+  } else {
+    // 浏览器预览模式：不装思源也能看 UI（内存 mock，不写入任何数据）
+    document.body.style.background = "linear-gradient(135deg,#2b3040 0%,#15171d 55%,#3a2b33 100%)";
+    const demo = [
+      { id: "demo-1", markdown: "- [ ] 整理本周工作周报", text: "整理本周工作周报" },
+      { id: "demo-2", markdown: "- [ ] 阅读《设计模式》第 3 章", text: "阅读《设计模式》第 3 章" },
+      { id: "demo-3", markdown: "- [ ] 准备项目评审材料", text: "准备项目评审材料" },
+      { id: "demo-4", markdown: "- [ ] 回复客户邮件", text: "回复客户邮件" },
+      { id: "demo-5", markdown: "- [ ] 整理会议纪要", text: "整理会议纪要" },
+      { id: "demo-6", markdown: "- [ ] 更新团队文档", text: "更新团队文档" },
+      { id: "demo-7", markdown: "- [ ] 规划下周任务", text: "规划下周任务" }
+    ];
+    let previewConfig = { blockId: "", interval: 30, theme: "auto", alwaysOnTop: true, desktopLayer: false };
+    const previewListeners = {};
+    const previewInvoke = (channel, payload) => {
+        const snapshot = () => ({
+          mode: "demo",
+          tasks: demo.slice(),
+          config: previewConfig,
+          theme: previewConfig.theme === "light" ? "light" : "dark"
+        });
+        if (channel === CH + ":query" || channel === CH + ":refresh") return Promise.resolve(snapshot());
+        if (channel === CH + ":fields:init") return Promise.resolve(snapshot());
+        if (channel === CH + ":task:update") return Promise.resolve(snapshot());
+        if (channel === CH + ":task:create") {
+          demo.unshift({
+            id: "d-" + Date.now(),
+            text: payload.title,
+            content: payload.content || "",
+            dueDate: payload.dueDate || 0,
+            priority: payload.priority || "低"
+          });
+          return Promise.resolve(snapshot());
+        }
+        if (channel === CH + ":task:delete") {
+          const index = demo.findIndex((task) => task.id === payload.id);
+          if (index >= 0) {
+            demo.splice(index, 1);
+          }
+          return Promise.resolve(snapshot());
+        }
+        if (channel === CH + ":toggle") {
+          const index = demo.findIndex((task) => task.id === payload.id);
+          if (index >= 0) demo.splice(index, 1);
+          return Promise.resolve(snapshot());
+        }
+        if (channel === CH + ":add") {
+          demo.unshift({ id: "d-" + Date.now(), markdown: "- [ ] " + payload.text, text: payload.text });
+          return Promise.resolve(snapshot());
+        }
+        if (channel === CH + ":config:set") {
+          previewConfig = { ...previewConfig, ...payload };
+          return Promise.resolve(snapshot());
+        }
+        if (channel === CH + ":open-external") {
+          window.open(payload, "_blank");
+          return Promise.resolve(true);
+        }
+        return Promise.resolve(null);
+    };
+    ipcRenderer = {
+      invoke: previewInvoke,
+      // 与插件一致：send 后把结果通过 :update 推送回来（demo 预览同链路）
+      send: (channel, payload) => {
+        Promise.resolve(previewInvoke(channel, payload)).then((state) => {
+          (previewListeners[CH + ":update"] || []).forEach((fn) => {
+            try {
+              fn({}, state);
+            } catch (e) {
+              // 忽略
+            }
+          });
+        });
+      },
+      on: (channel, fn) => {
+        (previewListeners[channel] = previewListeners[channel] || []).push(fn);
+      }
+    };
+  }
+
+  const $ = (id) => document.getElementById(id);
+  // 子窗口 → 主进程统一走单向 send（主进程执行完成后通过 :update 推送结果）
+  const send = (name, payload) => ipcRenderer.send(CH + ":" + name, payload);
+  const listEl = $("list");
+  const countEl = $("count");
+  const modeDot = $("modeDot");
+  const addInput = $("addInput");
+  const menu = $("menu");
+  const settings = $("settings");
+  let currentState = { mode: "demo", tasks: [], config: {} };
+  let lastSignature = "";
+  let currentTasksById = {};
+  let knownTaskIds = new Set();
+
+  function escapeHtml(text) {
+    return String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /** 应用主题：dark / light（由主进程根据配置与思源外观推送） */
+  function applyTheme(theme) {
+    const value = theme === "light" ? "light" : "dark";
+    if (document.documentElement.getAttribute("data-theme") !== value) {
+      document.documentElement.setAttribute("data-theme", value);
+    }
+  }
+
+  function inlineMarkdown(text) {
+    let out = escapeHtml(text);
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+    return out;
+  }
+
+  let currentFilter = "";
+  // 左上角标题显示当前筛选（标题随筛选变化，如「今天到期 ▾」）
+  const FILTER_LABELS = {
+    "": "全部",
+    today: "今天到期",
+    week: "近七天",
+    high: "高优先级",
+    medium: "中优先级",
+    low: "低优先级",
+  };
+
+  function setFilter(filter) {
+    currentFilter = filter || "";
+    const filterMenuEl = $("filterMenu");
+    if (filterMenuEl) {
+      filterMenuEl.querySelectorAll("div").forEach((item) => {
+        item.classList.toggle("active-filter", (item.dataset.f || "") === currentFilter);
+      });
+      filterMenuEl.hidden = true;
+    }
+    const titleText = $("titleText");
+    if (titleText) {
+      titleText.textContent = FILTER_LABELS[currentFilter] || "全部";
+    }
+  }
+
+  function filterTasks(tasks) {
+    if (!currentFilter) {
+      return tasks;
+    }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const todayEnd = todayStart + 86400000;
+    const weekEnd = todayStart + 7 * 86400000;
+    return tasks.filter((task) => {
+      if (currentFilter === "today") {
+        return task.dueDate && task.dueDate >= todayStart && task.dueDate < todayEnd;
+      }
+      if (currentFilter === "week") {
+        return task.dueDate && task.dueDate >= todayStart && task.dueDate < weekEnd;
+      }
+      if (currentFilter === "high") {
+        return task.priority === "高";
+      }
+      if (currentFilter === "medium") {
+        return task.priority === "中";
+      }
+      if (currentFilter === "low") {
+        return task.priority === "低";
+      }
+      return true;
+    });
+  }
+
+  function render(state, force) {
+    try {
+      currentState = state;
+      const allTasks = Array.isArray(state.tasks) ? state.tasks : [];
+      const tasks = filterTasks(allTasks);
+      if (allTasks.length !== tasks.length) {
+        send("log", "render filtered by " + currentFilter + ": all=" + allTasks.length + " shown=" + tasks.length);
+      }
+      // 签名覆盖所有影响展示/筛选的字段：优先级、截止日期、状态、内容变化也要重建
+      const signature = tasks
+        .map((task) => [task.id, task.text, task.status, task.priority, task.dueDate, task.content].join("\u0000"))
+        .join("\u0001");
+
+      // 任务无变化时不重建列表，避免轮询刷新闪烁、打断动画与悬停状态；手动刷新时强制重建
+      if (force || signature !== lastSignature) {
+        const scrollTop = listEl.scrollTop;
+        listEl.innerHTML = "";
+        currentTasksById = {};
+        const nextKnownIds = new Set();
+        for (const task of tasks) {
+          currentTasksById[task.id] = task;
+          nextKnownIds.add(task.id);
+          const row = document.createElement("div");
+          // 仅新出现的行播放入场动画（既有的行不在重建时闪烁）
+          row.className = knownTaskIds.has(task.id) ? "task" : "task enter";
+          row.dataset.id = task.id;
+          row.innerHTML =
+            '<span class="checkbox" data-status="' + escapeHtml(task.status || "") + '" title="完成"></span>' +
+            '<div class="task-text">' + inlineMarkdown(task.text) + "</div>";
+          // 点击动作统一在全局 pointerdown 捕获阶段处理（见下），这里只处理链接
+          row.querySelectorAll(".task-text a").forEach((link) => {
+            link.addEventListener("click", (event) => {
+              event.preventDefault();
+              send("open-external", link.getAttribute("href"));
+            });
+          });
+          listEl.appendChild(row);
+        }
+        knownTaskIds = nextKnownIds;
+        listEl.scrollTop = scrollTop;
+        // 重绘成功后才更新签名：否则一次异常会让之后相同数据永远跳过重绘
+        lastSignature = signature;
+      }
+
+      if (state.theme) {
+        applyTheme(state.theme);
+      }
+      document.body.classList.toggle("no-drag", Boolean(state.config && state.config.desktopLayer));
+      countEl.textContent = tasks.length + " 项未完成";
+      modeDot.className = "mode-dot " + (state.mode || "demo");
+      if (state.mode === "live") {
+        modeDot.textContent = "实时";
+      } else if (state.mode === "error") {
+        modeDot.textContent = "连接失败：" + (state.error || "未知错误");
+      } else {
+        modeDot.textContent = "演示数据";
+      }
+    } catch (e) {
+      lastSignature = "";
+      try {
+        send("log", "render error: " + String(e && e.message || e));
+      } catch (e2) {
+        // 忽略
+      }
+    }
+  }
+
+  function completeTask(row, task) {
+    try {
+      send("log", "complete click id=" + task.id + " text=" + task.text);
+    } catch (e) {
+      // 忽略
+    }
+    // 兜底：临时行（正常流程不会出现）直接刷新列表
+    if (String(task.id || "").indexOf("temp-") === 0) {
+      lastSignature = "";
+      send("refresh");
+      return;
+    }
+    row.classList.add("done");
+    setTimeout(() => row.classList.add("removing"), 180);
+    setTimeout(() => {
+      removeTaskLocally([task.id]);
+      // 单向触发后端写入，结果由主窗口推送 :update（不依赖 invoke 的响应）
+      send("toggle", { id: task.id });
+    }, 380);
+  }
+
+  /** 本地移除已完成任务（后端状态已写入，30 秒轮询会自然同步） */
+  function removeTaskLocally(ids) {
+    const tasks = (currentState.tasks || []).filter((item) => ids.indexOf(item.id) < 0);
+    render({
+      mode: currentState.mode,
+      config: currentState.config,
+      theme: currentState.theme,
+      tasks: tasks
+    });
+  }
+
+  function addTask() {
+    const text = addInput.value.trim();
+    if (!text) {
+      return;
+    }
+    addInput.value = "";
+    // 单向触发写入，结果由主窗口推送 :update 渲染
+    send("add", { text });
+  }
+
+  addInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      addTask();
+    }
+    if (event.key === "Escape") {
+      addInput.blur();
+    }
+  });
+
+  $("moreBtn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+    filterMenu.hidden = true;
+  });
+  // 刷新按钮旋转：点击后至少转一圈（0.6s），收到刷新结果推送后停止
+  let refreshSpinAt = 0;
+  let refreshSpinTimer = null;
+  function startRefreshSpin() {
+    const btn = $("refreshBtn");
+    if (!btn) {
+      return;
+    }
+    refreshSpinAt = Date.now();
+    btn.classList.add("spinning");
+    clearTimeout(refreshSpinTimer);
+    // 兜底：4 秒无推送也要停，避免一直转
+    refreshSpinTimer = setTimeout(stopRefreshSpin, 4000);
+  }
+  function stopRefreshSpin() {
+    const btn = $("refreshBtn");
+    if (!btn || !btn.classList.contains("spinning")) {
+      return;
+    }
+    clearTimeout(refreshSpinTimer);
+    // 保证至少转完一圈
+    const remain = Math.max(0, 620 - (Date.now() - refreshSpinAt));
+    setTimeout(() => btn.classList.remove("spinning"), remain);
+  }
+
+  // 独立刷新按钮：pointerdown 触发（桌面层窗口 click 可能不可靠）
+  // 清空签名后单向请求刷新，主窗口推送 :update 时必然重建列表
+  $("refreshBtn").addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    lastSignature = "";
+    startRefreshSpin();
+    send("refresh");
+  });
+  const filterMenu = $("filterMenu");
+  $("filterBtn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    filterMenu.hidden = !filterMenu.hidden;
+    menu.hidden = true;
+  });
+  filterMenu.addEventListener("click", (event) => {
+    const filter = event.target.dataset && event.target.dataset.f;
+    if (filter === undefined) {
+      return;
+    }
+    setFilter(filter);
+    render(currentState);
+  });
+  document.addEventListener("click", () => {
+    menu.hidden = true;
+    filterMenu.hidden = true;
+    statusMenu.hidden = true;
+  });
+  menu.addEventListener("click", (event) => {
+    const act = event.target.dataset.act;
+    if (!act) {
+      return;
+    }
+    menu.hidden = true;
+    if (act === "refresh") {
+      lastSignature = "";
+      startRefreshSpin();
+      send("refresh");
+    } else if (act === "settings") {
+      $("cfgBlockId").value = currentState.config.blockId || "";
+      setThemeChoice(currentState.config.theme || "auto");
+      settings.hidden = false;
+    } else if (act === "hide") {
+      send("hide");
+    }
+  });
+
+  $("settingsCancel").addEventListener("click", () => {
+    settings.hidden = true;
+    // 取消：恢复保存前的主题（设置期间是实时预览）
+    applyTheme(currentState.theme);
+  });
+  // 主题选择：切换时实时预览（auto 用当前思源解析出的主题）
+  function setThemeChoice(value) {
+    const group = $("cfgTheme");
+    if (!group) {
+      return;
+    }
+    group.querySelectorAll("button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.t === value);
+    });
+  }
+  $("cfgTheme").addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-t]");
+    if (!btn) {
+      return;
+    }
+    const value = btn.dataset.t || "auto";
+    setThemeChoice(value);
+    applyTheme(value === "auto" ? currentState.theme : value);
+  });
+  $("initFieldsBtn").addEventListener("click", () => {
+    const btn = $("initFieldsBtn");
+    btn.disabled = true;
+    btn.textContent = "初始化中…";
+    // 结果由主窗口推送 :update 后恢复按钮（这里只在收到更新时兜底恢复）
+    send("fields:init");
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = "初始化数据库字段";
+    }, 8000);
+  });
+  $("settingsSave").addEventListener("click", () => {
+    const blockId = $("cfgBlockId").value.trim();
+    const activeThemeBtn = $("cfgTheme").querySelector("button.active");
+    const theme = activeThemeBtn ? (activeThemeBtn.dataset.t || "auto") : "auto";
+    settings.hidden = true;
+    send("config:set", { blockId, theme });
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") {
+      return;
+    }
+    if (!statusMenu.hidden) {
+      statusMenu.hidden = true;
+      return;
+    }
+    if (!detail.hidden) {
+      closeDetail(true);
+      return;
+    }
+    if (!settings.hidden) {
+      settings.hidden = true;
+      return;
+    }
+    if (!menu.hidden) {
+      menu.hidden = true;
+      return;
+    }
+    if (!filterMenu.hidden) {
+      filterMenu.hidden = true;
+      return;
+    }
+    if (document.activeElement && document.activeElement.tagName === "INPUT") {
+      document.activeElement.blur();
+    }
+    // 列表主页按 Esc 不做任何事（不隐藏窗口）
+  });
+
+  // ==== 任务详情面板 ====
+  const detail = $("detail");
+  const detailTitle = $("detailTitle");
+  const detailContent = $("detailContent");
+  const detailDate = $("detailDate");
+  const detailDateBtn = $("detailDateBtn");
+  const detailBack = $("detailBack");
+  const detailPriority = $("detailPriority");
+  let detailMode = "edit"; // edit | create
+  let detailTaskId = null;
+  let detailDueTs = 0;
+  let detailPriorityValue = "低";
+  let detailStatusValue = "待处理";
+
+  const statusSelect = $("statusSelect");
+  const statusMenu = $("statusMenu");
+  const STATUS_DOT_COLORS = {
+    "待处理": "#3b9eff",
+    "进行中": "#4d9fff",
+    "延迟": "#f5a623",
+    "已完成": "#3fb950",
+    "已取消": "#8e9096"
+  };
+
+  function setDetailStatus(value) {
+    detailStatusValue = value || "待处理";
+    $("statusText").textContent = detailStatusValue;
+    $("statusDot").style.background = STATUS_DOT_COLORS[detailStatusValue] || "#3b9eff";
+  }
+
+  function formatDate(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  function setPriority(value) {
+    detailPriorityValue = value || "低";
+    detailPriority.querySelectorAll("button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.p === detailPriorityValue);
+    });
+  }
+
+  function setDetailDate(ts) {
+    detailDueTs = ts || 0;
+    detailDate.value = detailDueTs ? formatDate(detailDueTs) : "";
+    detailDateBtn.title = detailDueTs ? ("截止日期：" + formatDate(detailDueTs)) : "设置截止日期";
+    detailDateBtn.classList.toggle("active", Boolean(detailDueTs));
+  }
+
+  function openDetail(task) {
+    if (task) {
+      detailMode = "edit";
+      detailTaskId = task.id;
+      detailTitle.value = task.text || "";
+      detailContent.value = task.content || "";
+      setDetailDate(task.dueDate || 0);
+      setPriority(task.priority || "低");
+      setDetailStatus(task.status || "待处理");
+      $("detailDelete").hidden = false;
+    } else {
+      detailMode = "create";
+      detailTaskId = null;
+      detailTitle.value = "";
+      detailContent.value = "";
+      setDetailDate(0);
+      setPriority("低");
+      setDetailStatus("待处理");
+      $("detailDelete").hidden = true;
+    }
+    detail.hidden = false;
+    setTimeout(() => detailTitle.focus(), 60);
+  }
+
+  function closeDetail(save) {
+    if (detail.hidden) {
+      return;
+    }
+    const payload = {
+      title: detailTitle.value.trim(),
+      content: detailContent.value,
+      dueDate: detailDueTs,
+      priority: detailPriorityValue,
+      status: detailStatusValue
+    };
+    detail.hidden = true;
+    if (!save || !payload.title) {
+      return;
+    }
+    if (detailMode === "create") {
+      // 新建任务可能不符合当前筛选（无截止日期/优先级），切回「全部」确保可见
+      setFilter("");
+      // 单向触发写入，结果由主窗口推送 :update 渲染
+      send("task:create", payload);
+    } else if (detailTaskId) {
+      payload.id = detailTaskId;
+      send("task:update", payload);
+    }
+  }
+
+  $("addExpand").addEventListener("click", () => {
+    const draft = addInput.value.trim();
+    openDetail(null);
+    // 输入框已输入的内容带入详情标题（双向联动）
+    if (draft) {
+      detailTitle.value = draft;
+      addInput.value = "";
+    }
+  });
+  $("detailDone").addEventListener("click", () => closeDetail(true));
+  $("detailDelete").addEventListener("click", () => {
+    if (!detailTaskId) {
+      return;
+    }
+    const id = detailTaskId;
+    detail.hidden = true;
+    send("task:delete", { id });
+  });
+  detailDateBtn.addEventListener("click", () => {
+    try {
+      detailDate.showPicker();
+    } catch (e) {
+      detailDate.click();
+    }
+  });
+  detailDate.addEventListener("change", () => {
+    const value = detailDate.value;
+    setDetailDate(value ? new Date(value + "T00:00:00").getTime() : 0);
+  });
+  detailPriority.addEventListener("click", (event) => {
+    const priority = event.target.dataset && event.target.dataset.p;
+    if (priority) {
+      setPriority(priority);
+    }
+  });
+  detailBack.addEventListener("click", () => closeDetail(true));
+  statusSelect.addEventListener("click", (event) => {
+    event.stopPropagation();
+    statusMenu.hidden = !statusMenu.hidden;
+  });
+  statusMenu.addEventListener("click", (event) => {
+    const value = event.target.dataset && event.target.dataset.s;
+    if (!value) {
+      return;
+    }
+    setDetailStatus(value);
+    statusMenu.hidden = true;
+  });
+
+  // 标题栏拖动整个窗口（JS 实现：桌面层子窗口下 -webkit-app-region 不可靠）
+  // 只发送相对上一帧的增量，绝不设置尺寸（尺寸由 helper 在物理像素层保持）
+  let dragging = false;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+  document.querySelector(".titlebar").addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.target.closest("button")) {
+      return;
+    }
+    dragging = true;
+    lastPointerX = event.screenX;
+    lastPointerY = event.screenY;
+    send("drag:start");
+    event.preventDefault();
+  });
+  document.addEventListener("pointermove", (event) => {
+    if (!dragging) {
+      return;
+    }
+    const dx = event.screenX - lastPointerX;
+    const dy = event.screenY - lastPointerY;
+    lastPointerX = event.screenX;
+    lastPointerY = event.screenY;
+    if (dx === 0 && dy === 0) {
+      return;
+    }
+    send("drag:move", { dx, dy });
+  });
+  document.addEventListener("pointerup", () => {
+    if (!dragging) {
+      return;
+    }
+    dragging = false;
+    send("drag:end");
+  });
+
+  let pendingFocusEl = null;
+  document.addEventListener("pointerdown", (event) => {
+    try {
+      send("log", "pointerdown " + (event.target.className || event.target.tagName));
+    } catch (e) {
+      // 忽略
+    }
+    if (event.target && event.target.tagName === "INPUT") {
+      pendingFocusEl = event.target;
+    } else {
+      pendingFocusEl = null;
+    }
+    send("input:mode", true);
+
+    // 点击菜单外部时在捕获阶段先收起：click 在提权重挂父窗口时可能丢失，
+    // 只靠 document click 收起会让筛选菜单（全部/今天到期…）一直挂在左上角。
+    // 触发按钮（⋯ / ▾ / 状态选择）自身不收起，否则它们的 click 无法切换关闭。
+    const target = event.target;
+    if (target && typeof target.closest === "function" && !target.closest(".menu")) {
+      const isMenuTrigger = target.closest("#moreBtn") || target.closest("#filterBtn") || target.closest("#statusSelect");
+      if (!isMenuTrigger) {
+        menu.hidden = true;
+        filterMenu.hidden = true;
+        statusMenu.hidden = true;
+      }
+    }
+    if (!target || typeof target.closest !== "function" || event.button !== 0) {
+      return;
+    }
+    if (target.closest("a")) {
+      return; // 链接交给 click 处理
+    }
+    const checkbox = target.closest(".checkbox");
+    const row = target.closest(".task");
+    if (checkbox && row) {
+      const task = currentTasksById[row.dataset.id];
+      if (task) {
+        completeTask(row, task);
+      }
+      return;
+    }
+    if (row) {
+      const task = currentTasksById[row.dataset.id];
+      if (task) {
+        openDetail(task);
+      }
+    }
+  }, true);
+  // 诊断：确认 click 是否在提权（窗口重挂父窗口）时丢失
+  document.addEventListener("click", (event) => {
+    try {
+      send("log", "click " + (event.target.className || event.target.tagName));
+    } catch (e) {
+      // 忽略
+    }
+  }, true);
+  // 层级切换完成后恢复输入框焦点（切换过程中 Chromium 会重置焦点）
+  ipcRenderer.on(CH + ":focus-input", () => {
+    if (pendingFocusEl && document.contains(pendingFocusEl)) {
+      pendingFocusEl.focus();
+      try {
+        pendingFocusEl.select();
+      } catch (e) {
+        // 忽略
+      }
+    } else if (document.activeElement && document.activeElement !== document.body &&
+        typeof document.activeElement.blur === "function") {
+      // 点击的不是输入框：清掉 Chromium 恢复的旧焦点（否则会停在 ⋯ 按钮上）
+      document.activeElement.blur();
+    }
+  });
+
+  ipcRenderer.on(CH + ":update", (_event, state) => {
+    if (state) {
+      render(state);
+      // 刷新结果已推送：停止刷新按钮旋转（至少转完一圈由 stopRefreshSpin 保证）
+      stopRefreshSpin();
+      // 初始化完成（任何推送）后恢复按钮
+      const initBtn = $("initFieldsBtn");
+      if (initBtn && initBtn.disabled) {
+        initBtn.disabled = false;
+        initBtn.textContent = "初始化数据库字段";
+      }
+    }
+  });
+
+  send("query");
+</script>
+</body>
+</html>
