@@ -22,7 +22,6 @@ $files = @(
     "preview.png",
     "siyuan-todo-helper.exe",
     "build-helper.bat",
-    "desktop-layer.ps1",
     "win-style.ps1",
     "README.md",
     "LICENSE"
