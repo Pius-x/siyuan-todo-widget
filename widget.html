@@ -1224,22 +1224,7 @@
   });
 
   let pendingFocusEl = null;
-  // 诊断：点击时记录可见性/焦点/坐标，以及点击后第一个按键的到达时间（判断「马上输入丢字」）
-  let lastPointerAt = 0;
-  let firstKeyLogged = false;
   document.addEventListener("pointerdown", (event) => {
-    try {
-      send("log", "pointerdown " + (event.target.className || event.target.tagName) +
-          " vis=" + document.visibilityState +
-          " focus=" + (document.hasFocus() ? 1 : 0) +
-          " xy=" + event.screenX + "," + event.screenY +
-          " dpr=" + window.devicePixelRatio);
-    } catch (e) {
-      // 忽略
-    }
-    lastPointerAt = Date.now();
-    firstKeyLogged = false;
-
     const target = event.target;
     // 只有需要键盘输入的控件才提权（提权 = 重挂父窗口，会闪）：
     // 任务行 / 复选框 / 按钮 / 菜单 / 标题栏单击都不提权，操作直接在 pointerdown 里处理。
@@ -1288,33 +1273,6 @@
       if (task) {
         openDetail(task);
       }
-    }
-  }, true);
-  // 诊断：确认 click 是否在提权（窗口重挂父窗口）时丢失
-  document.addEventListener("click", (event) => {
-    try {
-      send("log", "click " + (event.target.className || event.target.tagName));
-    } catch (e) {
-      // 忽略
-    }
-  }, true);
-  // 诊断：点击后 2 秒内的第一个按键是否到达渲染进程、距点击多久（定位「马上输入丢字」）
-  document.addEventListener("keydown", (event) => {
-    if (!lastPointerAt || firstKeyLogged) {
-      return;
-    }
-    const delta = Date.now() - lastPointerAt;
-    if (delta > 2000) {
-      lastPointerAt = 0;
-      return;
-    }
-    firstKeyLogged = true;
-    const active = document.activeElement;
-    try {
-      send("log", "keydown first key=" + event.key + " after-click=" + delta + "ms active=" +
-          (active ? (active.tagName || "") + "." + (active.className || "") : "null"));
-    } catch (e) {
-      // 忽略
     }
   }, true);
   // 诊断：Chromium 侧窗口可见性变化（occlusion / 隐藏）

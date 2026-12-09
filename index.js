@@ -1008,9 +1008,6 @@ class TodoWidgetPlugin extends Plugin {
                 return;
             }
             const show = m[1] === "1";
-            if (source !== "poll") {
-                this.debugLog("showdesktop query (" + source + ")=" + show + " current=" + this.desktopTopmost);
-            }
             this.applyDesktopTopmost(show, source);
         });
     }
@@ -1023,7 +1020,6 @@ class TodoWidgetPlugin extends Plugin {
         if (!info) {
             return;
         }
-        this.debugLog("fg " + info);
         // Win+D 动画保护期内忽略前台事件（桌面切换会产生一串中间态前台变化）
         if (this.windAnimUntil && Date.now() < this.windAnimUntil) {
             return;
@@ -1399,7 +1395,6 @@ class TodoWidgetPlugin extends Plugin {
             }
             const result = await this.fetchAvRows();
             const tasks = this.parseTasks(result && result.data);
-            this.debugLog("state live tasks=" + tasks.length);
             return {mode: "live", tasks, config, theme};
         } catch (e) {
             // 数据库块可能被删除重建：清掉 avID 缓存，下轮重新解析
