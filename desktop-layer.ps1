@@ -1,4 +1,4 @@
-param([string]$Hwnd, [int]$X = 0, [int]$Y = 0, [int]$Width = 0, [int]$Height = 0, [switch]$Detach)
+param([string]$Hwnd, [int]$X = 0, [int]$Y = 0, [int]$Width = 0, [int]$Height = 0, [switch]$Detach, [switch]$Raise)
 # Attach the widget window to the desktop layer (the window that hosts
 # SHELLDLL_DefView - usually Progman, but on some setups a top-level WorkerW).
 # A child of the desktop window:
@@ -6,6 +6,8 @@ param([string]$Hwnd, [int]$X = 0, [int]$Y = 0, [int]$Width = 0, [int]$Height = 0
 #   - never floats above normal app windows (no always-on-top needed),
 #   - can still receive mouse clicks (placed above the icon view).
 # Note: it covers desktop icons in its rectangle; inherent to this layer.
+# -Raise: keep a window already attached to the desktop layer above SHELLDLL_DefView.
+# Used as a fallback when the resident helper is unavailable.
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -42,6 +44,15 @@ $SWP_NOACTIVATE = 0x0010
 $SWP_NOSIZE = 0x0001
 $SWP_NOMOVE = 0x0002
 $SWP_ZORDER_TOP = 0
+
+# Fallback for the z-order watchdog: raise an already-attached window inside its
+# desktop host (HWND_TOP) without touching position, size or activation.
+if ($Raise) {
+    [void][DswDesktop]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, ($SWP_NOSIZE -bor $SWP_NOMOVE -bor $SWP_NOACTIVATE))
+    Write-Log ("raise hwnd=" + $Hwnd)
+    Write-Output "raised"
+    exit 0
+}
 
 if ($Detach) {
     [void][DswDesktop]::SetParent($h, [IntPtr]::Zero)

@@ -31,6 +31,12 @@ const DEFAULT_CONFIG = {
     desktopLayer: true,
 };
 
+// 桌面层 z-order 维护：Win11 24H2 的 shell 会在桌面状态变化（最小化前台窗口等）
+// 时把 SHELLDLL_DefView 重新置顶，窗口被压到其下后点击会被 DefView 吃掉。
+// 轮询兜底 + 思源窗口事件触发，双保险。
+const Z_ORDER_CHECK_INTERVAL = 1000;
+const Z_ORDER_RAISE_DELAYS = [120, 500, 1500];
+
 /** 读取思源当前外观模式（dark / light） */
 function currentSiyuanTheme() {
     try {
@@ -258,6 +264,15 @@ class TodoWidgetPlugin extends Plugin {
         this.avCache = null;
         this.helper = null;
         this.helperQueue = null;
+        this.zOrderTimer = null;
+        this.zOrderChecking = false;
+        this.zOrderFailAt = 0;
+        this.zOrderPsAt = 0;
+        this.zOrderRaisedAt = 0;
+        this.helperRetryAt = 0;
+        this.raiseTimers = new Set();
+        this.siyuanWindowBindings = [];
+        this.siyuanWindowCreatedHandler = null;
 
         this.remote = require("@electron/remote");
         this.electronMain = this.remote.require("electron");
@@ -265,6 +280,8 @@ class TodoWidgetPlugin extends Plugin {
         this.registerIpc();
         this.startHelper();
         this.createWindow();
+        this.startZOrderWatch();
+        this.watchSiyuanWindows();
         const topBarElement = this.addTopBar({
             icon: "iconList",
             title: "桌面待办",
@@ -279,6 +296,8 @@ class TodoWidgetPlugin extends Plugin {
 
     onunload() {
         this.stopPolling();
+        this.stopZOrderWatch();
+        this.unwatchSiyuanWindows();
         this.unregisterIpc();
         if (this.win && !this.win.isDestroyed()) {
             this.win.close();
@@ -594,8 +613,8 @@ class TodoWidgetPlugin extends Plugin {
         }
     }
 
-    /** 串行发送命令给 helper，等待 OK/ERR */
-    helperCommand(cmd) {
+    /** 串行发送命令给 helper，等待 OK/ERR；onResponse 可选，用于读取 helper 的具体返回文本 */
+    helperCommand(cmd, onResponse) {
         const run = () => new Promise((resolve) => {
             if (!this.helper) {
                 this.startHelper();
@@ -615,6 +634,13 @@ class TodoWidgetPlugin extends Plugin {
                 clearTimeout(timer);
                 helper.stdout.removeListener("data", onData);
                 resolve(ok);
+                if (onResponse) {
+                    try {
+                        onResponse(ok, buffer);
+                    } catch (e) {
+                        // 回调异常不影响队列
+                    }
+                }
             };
             const onData = (data) => {
                 buffer += String(data);
@@ -698,6 +724,7 @@ class TodoWidgetPlugin extends Plugin {
             return true;
         }
         this.inputSwitching = true;
+        const startedAt = Date.now();
         try {
             if (target) {
                 await this.applyDesktopLayer(false);
@@ -708,12 +735,8 @@ class TodoWidgetPlugin extends Plugin {
                 this.win.show();
                 this.win.focus();
                 this.win.webContents.focus();
-                // 强制恢复目标尺寸（DPI 上下文切换可能改动尺寸，二次校正兜底）
-                setTimeout(() => this.enforceSize(), 50);
-                setTimeout(() => this.enforceSize(), 250);
-                this.win.webContents.focus();
-                // 层级切换会重置输入框焦点；等窗口激活后再通知子窗口恢复焦点
-                setTimeout(() => {
+                // 层级切换会重置输入框焦点：立即恢复一次（尽量缩短丢字窗口），100ms 后补一次兜底
+                const restoreFocus = () => {
                     try {
                         if (this.win && !this.win.isDestroyed()) {
                             this.win.webContents.send(CH + ":focus-input");
@@ -721,12 +744,25 @@ class TodoWidgetPlugin extends Plugin {
                     } catch (e) {
                         // 忽略
                     }
-                }, 120);
+                };
+                restoreFocus();
+                setTimeout(restoreFocus, 100);
+                // 强制恢复目标尺寸（DPI 上下文切换可能改动尺寸，二次校正兜底）
+                setTimeout(() => this.enforceSize(), 50);
+                setTimeout(() => this.enforceSize(), 250);
+                this.win.webContents.focus();
             } else {
                 this.win.setAlwaysOnTop(false);
                 await this.applyDesktopLayer(true);
             }
             this.inputTopLevel = target;
+            if (!target) {
+                // 刚挂回桌面层：shell 可能随即重排 z-order，立即安排几次置顶
+                this.scheduleRaise();
+            } else {
+                // 记录「点击 → 窗口可输入」的耗时，用于定位最小化后马上输入时的丢字窗口
+                this.debugLog("input mode on: " + (Date.now() - startedAt) + "ms");
+            }
         } finally {
             this.inputSwitching = false;
             if (this.pendingTopLevel !== undefined && this.pendingTopLevel !== this.inputTopLevel) {
@@ -738,6 +774,189 @@ class TodoWidgetPlugin extends Plugin {
             }
         }
         return true;
+    }
+
+    /**
+     * 桌面层 z-order 看门狗。
+     * Win11 24H2 的 shell 在桌面状态变化（最小化前台窗口、点桌面、Win+D 等）后会把
+     * SHELLDLL_DefView 重新置顶；widget 被压到其下后，鼠标点击会被 DefView 吃掉，
+     * 渲染进程收不到 pointerdown，表现为「窗口看得见但完全点不动」。
+     * 这里用「1 秒轮询 + 思源窗口事件触发」两层兜底，让 helper 自检并重新置顶。
+     */
+    startZOrderWatch() {
+        this.stopZOrderWatch();
+        this.zOrderTimer = setInterval(() => this.checkRaise(), Z_ORDER_CHECK_INTERVAL);
+    }
+
+    stopZOrderWatch() {
+        if (this.zOrderTimer) {
+            clearInterval(this.zOrderTimer);
+            this.zOrderTimer = null;
+        }
+        if (this.raiseTimers) {
+            for (const timer of this.raiseTimers) {
+                clearTimeout(timer);
+            }
+            this.raiseTimers.clear();
+        }
+        this.zOrderChecking = false;
+    }
+
+    /** 只有「桌面层 attach 状态 + 窗口可见」才需要维护；顶层输入模式/隐藏时跳过 */
+    canCheckRaise() {
+        if (!this.config.desktopLayer || !this.win || this.win.isDestroyed()) {
+            return false;
+        }
+        if (this.inputTopLevel || this.inputSwitching) {
+            return false;
+        }
+        return this.win.isVisible();
+    }
+
+    checkRaise() {
+        if (!this.canCheckRaise()) {
+            return;
+        }
+        // 上一次还没回来就跳过：helper 无响应时避免队列无限积压
+        if (this.zOrderChecking) {
+            return;
+        }
+        let hwnd;
+        try {
+            hwnd = this.getHwnd(this.win);
+        } catch (e) {
+            return;
+        }
+        // helper 不可用时：低频尝试重启，同时用 PowerShell 兜底置顶
+        if (!this.helper) {
+            this.tryRestartHelper();
+            this.checkRaiseViaPowerShell(hwnd);
+            return;
+        }
+        this.zOrderChecking = true;
+        this.helperCommand("CHECKRAISE " + hwnd, (ok, response) => {
+            // helper 返回 "OK raised" 说明窗口确实被 SHELLDLL_DefView 压过，本次重新置顶了
+            if (ok && response && response.indexOf("OK raised") >= 0) {
+                const now = Date.now();
+                if (now - this.zOrderRaisedAt > 10000) {
+                    this.zOrderRaisedAt = now;
+                    this.debugLog("z-order restored (was under DefView)");
+                }
+            }
+        }).then((ok) => {
+            this.zOrderChecking = false;
+            if (ok) {
+                return;
+            }
+            const now = Date.now();
+            if (now - this.zOrderFailAt > 5000) {
+                this.zOrderFailAt = now;
+                this.debugLog("z-order check failed");
+            }
+        }, () => {
+            this.zOrderChecking = false;
+        });
+    }
+
+    /** helper 掉线后每 10 秒重试一次启动，避免每秒复制 exe / spawn 的开销 */
+    tryRestartHelper() {
+        const now = Date.now();
+        if (now - this.helperRetryAt < 10000) {
+            return;
+        }
+        this.helperRetryAt = now;
+        this.startHelper();
+    }
+
+    /** helper 不可用时的兜底：每 5 秒最多调一次 PowerShell 置顶（无自检，成本较高） */
+    checkRaiseViaPowerShell(hwnd) {
+        const now = Date.now();
+        if (now - this.zOrderPsAt < 5000) {
+            return;
+        }
+        this.zOrderPsAt = now;
+        try {
+            const scriptPath = path.join(window.siyuan.config.system.workspaceDir, "data", "plugins", PLUGIN_NAME, "desktop-layer.ps1");
+            const {execFile} = require("child_process");
+            execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Hwnd", hwnd, "-Raise"],
+                {windowsHide: true}, () => {
+                    // 兜底失败不影响主功能
+                });
+        } catch (e) {
+            // 忽略
+        }
+    }
+
+    /** 多次延迟触发，覆盖 shell 异步重排的时间窗（minimize 后重排可能滞后几百毫秒） */
+    scheduleRaise() {
+        if (!this.config.desktopLayer) {
+            return;
+        }
+        // 事件密集时限制待执行数量，避免定时器堆积
+        if (this.raiseTimers.size > 12) {
+            return;
+        }
+        for (const delay of Z_ORDER_RAISE_DELAYS) {
+            const timer = setTimeout(() => {
+                this.raiseTimers.delete(timer);
+                this.checkRaise();
+            }, delay);
+            this.raiseTimers.add(timer);
+        }
+    }
+
+    /**
+     * 监听思源自身窗口的显示状态变化：最小化/恢复/隐藏/显示/新窗口都会让 shell
+     * 重排桌面层 z-order，触发一次延迟置顶。
+     */
+    watchSiyuanWindows() {
+        const {BrowserWindow, app} = this.electronMain;
+        const bind = (win) => {
+            if (!win || win === this.win || win.isDestroyed()) {
+                return;
+            }
+            if (this.siyuanWindowBindings.some((item) => item.win === win)) {
+                return;
+            }
+            const onMinimize = () => this.scheduleRaise();
+            const onRestore = () => this.scheduleRaise();
+            const onShow = () => this.scheduleRaise();
+            const onHide = () => this.scheduleRaise();
+            win.on("minimize", onMinimize);
+            win.on("restore", onRestore);
+            win.on("show", onShow);
+            win.on("hide", onHide);
+            this.siyuanWindowBindings.push({win, onMinimize, onRestore, onShow, onHide});
+        };
+        BrowserWindow.getAllWindows().forEach((win) => bind(win));
+        this.siyuanWindowCreatedHandler = (_event, win) => bind(win);
+        app.on("browser-window-created", this.siyuanWindowCreatedHandler);
+    }
+
+    unwatchSiyuanWindows() {
+        const {app} = this.electronMain || {};
+        if (app && this.siyuanWindowCreatedHandler) {
+            app.removeListener("browser-window-created", this.siyuanWindowCreatedHandler);
+            this.siyuanWindowCreatedHandler = null;
+        }
+        if (!this.siyuanWindowBindings) {
+            return;
+        }
+        for (const item of this.siyuanWindowBindings) {
+            try {
+                const win = item.win;
+                if (!win || win.isDestroyed()) {
+                    continue;
+                }
+                win.removeListener("minimize", item.onMinimize);
+                win.removeListener("restore", item.onRestore);
+                win.removeListener("show", item.onShow);
+                win.removeListener("hide", item.onHide);
+            } catch (e) {
+                // 忽略
+            }
+        }
+        this.siyuanWindowBindings = [];
     }
 
     registerIpc() {
