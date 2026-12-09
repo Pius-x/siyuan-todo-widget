@@ -102,6 +102,23 @@
     align-items: center;
     gap: 5px;
   }
+  /* 标题文字 + 下拉箭头作为同一个按钮 */
+  .filter-trigger {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    padding: 3px 7px;
+    margin-left: -7px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .filter-trigger:hover { background: var(--hover); }
   .title .chev { font-size: 11px; color: var(--fg-dim); margin-top: 2px; }
   .titlebar button, .menu, .menu * { -webkit-app-region: no-drag; }
   .icon-btn {
@@ -438,7 +455,7 @@
 <body>
   <div class="card">
     <header class="titlebar">
-      <div class="title"><span id="titleText">全部</span> <span class="chev" id="filterBtn" title="筛选">▾</span></div>
+      <div class="title"><button type="button" class="filter-trigger" id="filterTrigger" title="筛选"><span id="titleText">全部</span><span class="chev">▾</span></button></div>
       <div class="title-actions">
         <button class="icon-btn" id="refreshBtn" title="刷新"><span class="icon-refresh">↻</span></button>
         <button class="icon-btn" id="moreBtn" title="更多">⋯</button>
@@ -753,9 +770,13 @@
           row.innerHTML =
             '<span class="checkbox" data-status="' + escapeHtml(task.status || "") + '" title="完成"></span>' +
             '<div class="task-text">' + inlineMarkdown(task.text) + "</div>";
-          // 点击动作统一在全局 pointerdown 捕获阶段处理（见下），这里只处理链接
+          // 点击动作统一在全局 pointerdown 捕获阶段处理（见下）；链接也用 pointerdown：
+          // 桌面层子窗口下 click 可能丢失，且 pointerdown 打开链接不需要提权（不闪）
           row.querySelectorAll(".task-text a").forEach((link) => {
-            link.addEventListener("click", (event) => {
+            link.addEventListener("pointerdown", (event) => {
+              if (event.button !== 0) {
+                return;
+              }
               event.preventDefault();
               send("open-external", link.getAttribute("href"));
             });
@@ -882,11 +903,13 @@
     send("refresh");
   });
   const filterMenu = $("filterMenu");
-  $("filterBtn").addEventListener("click", (event) => {
+  const toggleFilterMenu = (event) => {
     event.stopPropagation();
     filterMenu.hidden = !filterMenu.hidden;
     menu.hidden = true;
-  });
+  };
+  // 标题文字 + 下拉箭头是同一个按钮
+  $("filterTrigger").addEventListener("click", toggleFilterMenu);
   filterMenu.addEventListener("click", (event) => {
     const filter = event.target.dataset && event.target.dataset.f;
     if (filter === undefined) {
@@ -1143,20 +1166,42 @@
 
   // 标题栏拖动整个窗口（JS 实现：桌面层子窗口下 -webkit-app-region 不可靠）
   // 只发送相对上一帧的增量，绝不设置尺寸（尺寸由 helper 在物理像素层保持）
+  // 单击不提权（避免每次点标题栏都重挂父窗口而闪烁）：pointermove 累计超过阈值才提权并开始拖动
+  const DRAG_THRESHOLD = 4;
+  let dragPending = false;
   let dragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
   let lastPointerX = 0;
   let lastPointerY = 0;
   document.querySelector(".titlebar").addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || event.target.closest("button")) {
       return;
     }
-    dragging = true;
+    dragPending = true;
+    dragging = false;
+    dragStartX = event.screenX;
+    dragStartY = event.screenY;
     lastPointerX = event.screenX;
     lastPointerY = event.screenY;
-    send("drag:start");
     event.preventDefault();
   });
   document.addEventListener("pointermove", (event) => {
+    if (dragPending && !dragging) {
+      const totalX = event.screenX - dragStartX;
+      const totalY = event.screenY - dragStartY;
+      if (Math.abs(totalX) <= DRAG_THRESHOLD && Math.abs(totalY) <= DRAG_THRESHOLD) {
+        return;
+      }
+      // 确认是拖动：提权到顶层后才允许 drag:move 跟随（主进程会忽略未提权时的移动）
+      dragPending = false;
+      dragging = true;
+      send("input:mode", true);
+      send("drag:start");
+      lastPointerX = event.screenX;
+      lastPointerY = event.screenY;
+      return;
+    }
     if (!dragging) {
       return;
     }
@@ -1170,6 +1215,7 @@
     send("drag:move", { dx, dy });
   });
   document.addEventListener("pointerup", () => {
+    dragPending = false;
     if (!dragging) {
       return;
     }
@@ -1178,25 +1224,44 @@
   });
 
   let pendingFocusEl = null;
+  // 诊断：点击时记录可见性/焦点/坐标，以及点击后第一个按键的到达时间（判断「马上输入丢字」）
+  let lastPointerAt = 0;
+  let firstKeyLogged = false;
   document.addEventListener("pointerdown", (event) => {
     try {
-      send("log", "pointerdown " + (event.target.className || event.target.tagName));
+      send("log", "pointerdown " + (event.target.className || event.target.tagName) +
+          " vis=" + document.visibilityState +
+          " focus=" + (document.hasFocus() ? 1 : 0) +
+          " xy=" + event.screenX + "," + event.screenY +
+          " dpr=" + window.devicePixelRatio);
     } catch (e) {
       // 忽略
     }
-    if (event.target && event.target.tagName === "INPUT") {
-      pendingFocusEl = event.target;
+    lastPointerAt = Date.now();
+    firstKeyLogged = false;
+
+    const target = event.target;
+    // 只有需要键盘输入的控件才提权（提权 = 重挂父窗口，会闪）：
+    // 任务行 / 复选框 / 按钮 / 菜单 / 标题栏单击都不提权，操作直接在 pointerdown 里处理。
+    const needsKeyboard = Boolean(target && typeof target.closest === "function" && (
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable ||
+        target.closest("[contenteditable='true']")
+    ));
+    if (needsKeyboard) {
+      pendingFocusEl = target;
+      send("input:mode", true);
     } else {
       pendingFocusEl = null;
     }
-    send("input:mode", true);
 
     // 点击菜单外部时在捕获阶段先收起：click 在提权重挂父窗口时可能丢失，
     // 只靠 document click 收起会让筛选菜单（全部/今天到期…）一直挂在左上角。
     // 触发按钮（⋯ / ▾ / 状态选择）自身不收起，否则它们的 click 无法切换关闭。
-    const target = event.target;
     if (target && typeof target.closest === "function" && !target.closest(".menu")) {
-      const isMenuTrigger = target.closest("#moreBtn") || target.closest("#filterBtn") || target.closest("#statusSelect");
+      const isMenuTrigger = target.closest("#moreBtn") || target.closest("#filterTrigger") ||
+          target.closest("#statusSelect");
       if (!isMenuTrigger) {
         menu.hidden = true;
         filterMenu.hidden = true;
@@ -1207,7 +1272,7 @@
       return;
     }
     if (target.closest("a")) {
-      return; // 链接交给 click 处理
+      return; // 链接在自身 pointerdown 里处理，不提权
     }
     const checkbox = target.closest(".checkbox");
     const row = target.closest(".task");
@@ -1233,6 +1298,33 @@
       // 忽略
     }
   }, true);
+  // 诊断：点击后 2 秒内的第一个按键是否到达渲染进程、距点击多久（定位「马上输入丢字」）
+  document.addEventListener("keydown", (event) => {
+    if (!lastPointerAt || firstKeyLogged) {
+      return;
+    }
+    const delta = Date.now() - lastPointerAt;
+    if (delta > 2000) {
+      lastPointerAt = 0;
+      return;
+    }
+    firstKeyLogged = true;
+    const active = document.activeElement;
+    try {
+      send("log", "keydown first key=" + event.key + " after-click=" + delta + "ms active=" +
+          (active ? (active.tagName || "") + "." + (active.className || "") : "null"));
+    } catch (e) {
+      // 忽略
+    }
+  }, true);
+  // 诊断：Chromium 侧窗口可见性变化（occlusion / 隐藏）
+  document.addEventListener("visibilitychange", () => {
+    try {
+      send("log", "visibility " + document.visibilityState);
+    } catch (e) {
+      // 忽略
+    }
+  });
   // 层级切换完成后恢复输入框焦点（切换过程中 Chromium 会重置焦点）
   ipcRenderer.on(CH + ":focus-input", () => {
     if (pendingFocusEl && document.contains(pendingFocusEl)) {

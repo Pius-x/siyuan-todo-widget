@@ -31,11 +31,16 @@ const DEFAULT_CONFIG = {
     desktopLayer: true,
 };
 
-// 桌面层 z-order 维护：Win11 24H2 的 shell 会在桌面状态变化（最小化前台窗口等）
-// 时把 SHELLDLL_DefView 重新置顶，窗口被压到其下后点击会被 DefView 吃掉。
-// 轮询兜底 + 思源窗口事件触发，双保险。
-const Z_ORDER_CHECK_INTERVAL = 1000;
-const Z_ORDER_RAISE_DELAYS = [120, 500, 1500];
+// 诊断快照：默认 3 秒采样一次，只在关键状态变化时落盘（避免拖动窗口时刷屏）
+const DIAG_INTERVAL = 3000;
+// 桌面状态快速轮询窗口（兜底）：触发式查询命中时无需等待；
+// 只有查询撞上切换动画中间态（误判）时，由 60ms 轮询在窗口内快速纠正。
+// 新操作只重置窗口起点（延续、不累加），窗口结束自动停止。
+const STATE_POLL_FAST_INTERVAL = 60;
+const STATE_POLL_WINDOW_MS = 4000;
+// 窗口结束后若仍处于「显示桌面」（组件 topmost），保留慢速兜底：
+// 点击任务栏「显示桌面」按钮恢复时前台不变、无任何 WinEvent，只能靠它检测退出。
+const STATE_POLL_SLOW_EVERY = 4;
 
 /** 读取思源当前外观模式（dark / light） */
 function currentSiyuanTheme() {
@@ -252,9 +257,6 @@ class TodoWidgetPlugin extends Plugin {
         this.win = null;
         this.pollTimer = null;
         this.demoTasks = DEMO_TASKS.map((task) => ({...task}));
-        this.inputTopLevel = false;
-        this.inputSwitching = false;
-        this.pendingTopLevel = undefined;
         this.fieldsInitialized = false;
         this.fieldIds = {};
         this.lastBounds = null;
@@ -264,15 +266,24 @@ class TodoWidgetPlugin extends Plugin {
         this.avCache = null;
         this.helper = null;
         this.helperQueue = null;
-        this.zOrderTimer = null;
-        this.zOrderChecking = false;
-        this.zOrderFailAt = 0;
-        this.zOrderPsAt = 0;
-        this.zOrderRaisedAt = 0;
-        this.helperRetryAt = 0;
-        this.raiseTimers = new Set();
         this.siyuanWindowBindings = [];
         this.siyuanWindowCreatedHandler = null;
+        this.diagTimer = null;
+        this.diagChecking = false;
+        this.lastDiag = null;
+        this.diagHotkey = "Control+Alt+D";
+        this.userHidden = false;
+        this.desktopTopmost = false;
+        this.statePollTimer = null;
+        this.statePollingUntil = 0;
+        this.statePollCount = 0;
+        this.reorderPendingTimer = null;
+        this.reorderWaitTimer = null;
+        this.windAnimUntil = 0;
+        this.topBarElement = null;
+        this.topBarTimer = null;
+        this.topBarObserver = null;
+        this.topBarAddedAt = 0;
 
         this.remote = require("@electron/remote");
         this.electronMain = this.remote.require("electron");
@@ -280,23 +291,22 @@ class TodoWidgetPlugin extends Plugin {
         this.registerIpc();
         this.startHelper();
         this.createWindow();
-        this.startZOrderWatch();
         this.watchSiyuanWindows();
-        const topBarElement = this.addTopBar({
-            icon: "iconList",
-            title: "桌面待办",
-            position: "right",
-            callback: () => this.showWindow(),
-        });
-        // 立即替换（同一帧内完成，避免先闪一下内置列表图标）；再延迟幂等兜底一次
-        this.applyTopBarIcon(topBarElement);
-        setTimeout(() => this.applyTopBarIcon(topBarElement), 300);
+        this.logEnv();
+        this.startDiagWatch();
+        this.registerDiagHotkey();
+        this.startDesktopKeeper();
+        this.createTopBar();
+        this.startTopBarWatch();
         this.startPolling();
     }
 
     onunload() {
         this.stopPolling();
-        this.stopZOrderWatch();
+        this.stopDiagWatch();
+        this.stopDesktopKeeper();
+        this.stopTopBarWatch();
+        this.unregisterDiagHotkey();
         this.unwatchSiyuanWindows();
         this.unregisterIpc();
         if (this.win && !this.win.isDestroyed()) {
@@ -328,7 +338,7 @@ class TodoWidgetPlugin extends Plugin {
         let button = element;
         if (!button || typeof button.querySelector !== "function") {
             // 部分版本 addTopBar 无返回值：按 aria-label 找顶栏按钮
-            button = document.querySelector('button[aria-label="桌面待办"]');
+            button = document.querySelector('[aria-label="桌面待办"]');
         }
         if (!button) {
             return;
@@ -359,8 +369,94 @@ class TodoWidgetPlugin extends Plugin {
                 // 保留 svg 的占位（不能 display:none，否则按钮宽度会比其他顶栏按钮窄）
                 originalSvg.style.opacity = "0";
             }
+            // 诊断：记录按钮真实状态（tag / 自定义图标是否在 / 原图标数量 / aria-label）
+            this.debugLog("topbar diag: tag=" + (button.tagName || "?") +
+                " custom=" + (button.querySelector(".todowidget-topbar-icon") ? 1 : 0) +
+                " origSvg=" + button.querySelectorAll("svg:not(.todowidget-topbar-icon)").length +
+                " label=" + (button.getAttribute ? (button.getAttribute("aria-label") || "") : "?"));
         } catch (e) {
             this.debugLog("topbar icon error " + String((e && e.message) || e));
+        }
+    }
+
+    /** 创建顶栏按钮（思源重渲染顶栏后按钮可能丢失，ensureTopBar 会重新调用） */
+    createTopBar() {
+        const element = this.addTopBar({
+            icon: "iconList",
+            title: "桌面待办",
+            position: "right",
+            callback: () => {
+                // 顶栏点击作为「用户主动标记」：强制留一条诊断快照
+                this.debugLog("mark: topbar clicked");
+                this.forceDiag();
+                this.showWindow();
+            },
+        });
+        this.topBarElement = element || null;
+        this.topBarAddedAt = Date.now();
+        // 立即替换（同一帧内完成，避免先闪一下内置列表图标）；再延迟幂等兜底一次
+        this.applyTopBarIcon(element);
+        setTimeout(() => this.applyTopBarIcon(element), 300);
+    }
+
+    /**
+     * 顶栏按钮自愈（事件驱动）：思源切换主题/窗口尺寸时会重渲染顶栏（SolidJS 重建
+     * #toolbar 子节点），插件动态添加的按钮会被移除——用 MutationObserver 在按钮消失时
+     * 立即恢复；容器自身被重建导致观察者失效时，15 秒低频兜底一次。
+     */
+    startTopBarWatch() {
+        this.stopTopBarWatch();
+        try {
+            const toolbar = document.querySelector("#toolbar");
+            if (toolbar) {
+                this.topBarObserver = new MutationObserver(() => this.ensureTopBar());
+                this.topBarObserver.observe(toolbar, {childList: true});
+            } else {
+                this.debugLog("topbar observe: #toolbar not found");
+            }
+        } catch (e) {
+            this.debugLog("topbar observe error " + String((e && e.message) || e));
+        }
+        this.ensureTopBar();
+        this.topBarTimer = setInterval(() => this.ensureTopBar(), 15000);
+    }
+
+    stopTopBarWatch() {
+        if (this.topBarObserver) {
+            try {
+                this.topBarObserver.disconnect();
+            } catch (e) {
+                // 忽略
+            }
+            this.topBarObserver = null;
+        }
+        if (this.topBarTimer) {
+            clearInterval(this.topBarTimer);
+            this.topBarTimer = null;
+        }
+    }
+
+    ensureTopBar() {
+        try {
+            if (this.topBarElement && this.topBarElement.nodeType === 1 && document.contains(this.topBarElement)) {
+                this.applyTopBarIcon(this.topBarElement);
+                return;
+            }
+            // addTopBar 返回值失效：按 aria-label 找思源重建后的按钮
+            const existing = document.querySelector('[aria-label="桌面待办"]');
+            if (existing) {
+                this.topBarElement = existing;
+                this.applyTopBarIcon(existing);
+                return;
+            }
+            // 按钮彻底丢失：重新添加（10 秒节流，避免异常情况下反复添加）
+            if (Date.now() - this.topBarAddedAt < 10000) {
+                return;
+            }
+            this.debugLog("topbar missing -> recreate");
+            this.createTopBar();
+        } catch (e) {
+            this.debugLog("topbar ensure error " + String((e && e.message) || e));
         }
     }
 
@@ -448,12 +544,6 @@ class TodoWidgetPlugin extends Plugin {
                 this.saveBounds();
             }, 600);
         });
-        win.on("blur", () => {
-            // 点击其他软件/桌面 → 立即挂回桌面层（仅桌面层模式且当前在顶层时）
-            if (this.config.desktopLayer && this.inputTopLevel) {
-                this.setTopLevelMode(false);
-            }
-        });
         win.on("closed", () => {
             if (this.win === win) {
                 this.win = null;
@@ -462,9 +552,8 @@ class TodoWidgetPlugin extends Plugin {
         win.webContents.on("did-finish-load", () => this.pushState());
         win.once("ready-to-show", () => {
             if (!win.isDestroyed()) {
+                // 普通窗口：后台显示，不抢焦点
                 win.showInactive();
-                // 启动时同样提权到顶层（用户点击其他软件后会自然挂回桌面层）
-                this.setTopLevelMode(true);
             }
         });
 
@@ -479,9 +568,7 @@ class TodoWidgetPlugin extends Plugin {
             ));
         }
         this.applyToolWindowStyle();
-        if (this.config.desktopLayer) {
-            this.applyDesktopLayer(true);
-        }
+        // 普通窗口模式：不再挂载到桌面层（SetParent），避免层级切换时重挂父窗口造成的闪烁
     }
 
     saveBounds() {
@@ -512,9 +599,6 @@ class TodoWidgetPlugin extends Plugin {
         if (!this.win || this.win.isDestroyed() || !this.targetSize) {
             return;
         }
-        if (this.config.desktopLayer && !this.inputTopLevel) {
-            return;
-        }
         const bounds = this.win.getBounds();
         if (bounds.width === this.targetSize.width && bounds.height === this.targetSize.height) {
             return;
@@ -532,6 +616,7 @@ class TodoWidgetPlugin extends Plugin {
             this.createWindow();
             return;
         }
+        this.userHidden = false;
         this.win.show();
         this.win.focus();
         // 顶栏图标唤出时同样提权到顶层
@@ -592,7 +677,9 @@ class TodoWidgetPlugin extends Plugin {
                 // 目录不可读时忽略
             }
             const mainPid = this.remote && this.remote.process ? this.remote.process.pid : process.pid;
-            const runExe = path.join(tempDir, "siyuan-todo-helper-" + mainPid + ".exe");
+            // 唯一文件名：重载插件时旧 helper 进程可能还没完全退出、仍占用同名文件，
+            // 固定名会让 copyFileSync 失败导致新 helper 起不来。
+            const runExe = path.join(tempDir, "siyuan-todo-helper-" + mainPid + "-" + Date.now() + ".exe");
             fs.copyFileSync(exePath, runExe);
             const {spawn} = require("child_process");
             const helper = spawn(runExe, [], {windowsHide: true});
@@ -607,6 +694,9 @@ class TodoWidgetPlugin extends Plugin {
                     this.helper = null;
                 }
             });
+            // 常驻监听 helper 主动推送的事件行（如 "EVENT FG <class>(0x..)"）
+            this.helperBuffer = "";
+            helper.stdout.on("data", (data) => this.onHelperData(data));
             this.helper = helper;
         } catch (e) {
             this.helper = null;
@@ -662,252 +752,24 @@ class TodoWidgetPlugin extends Plugin {
         return this.helperQueue;
     }
 
-    async applyDesktopLayer(enable) {
-        if (!this.win || this.win.isDestroyed()) {
-            return false;
-        }
-        const hwnd = this.getHwnd(this.win);
-        // 优先：常驻 helper（helper 自行保持切换前后的物理矩形，避免 DPI 漂移）
-        if (enable) {
-            const ok = await this.helperCommand("ATTACH " + hwnd);
-            if (ok) {
-                this.win.setAlwaysOnTop(false);
-                return true;
-            }
-        } else {
-            const ok = await this.helperCommand("DETACH " + hwnd);
-            if (ok) {
-                return true;
-            }
-        }
-        // 兜底：PowerShell 脚本（helper 不可用时）
-        return new Promise((resolve) => {
-            try {
-                const scriptPath = path.join(window.siyuan.config.system.workspaceDir, "data", "plugins", PLUGIN_NAME, "desktop-layer.ps1");
-                const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Hwnd", hwnd];
-                if (enable) {
-                    const bounds = this.win.getBounds();
-                    args.push("-X", String(bounds.x), "-Y", String(bounds.y),
-                        "-Width", String(bounds.width), "-Height", String(bounds.height));
-                    this.win.setAlwaysOnTop(false);
-                } else {
-                    args.push("-Detach");
-                }
-                const {execFile} = require("child_process");
-                execFile("powershell.exe", args, {windowsHide: true}, () => resolve(true));
-            } catch (e) {
-                resolve(false);
-            }
-        });
-    }
-
     /**
-     * 方案 B：桌面层下键盘焦点不可用（跨进程子窗口限制）。
-     * 输入框聚焦时临时 detach 成顶层窗口，失焦后挂回桌面层。
-     */
-    /**
-     * 触发式层级切换（桌面层模式）：
-     * - 点击窗口（子窗口 pointerdown）→ 立即 detach 到顶层，可输入且置顶
-     * - 窗口失焦（点击其他软件）→ 立即挂回桌面层
-     * - inputSwitching 锁 + pendingTopLevel 处理并发请求，无延迟冷却
+     * 普通窗口模式：组件本身就是普通顶层窗口（无 topmost、不挂桌面层），
+     * 点击时由系统正常激活、失焦后正常被其他窗口盖住，不需要在「桌面层/顶层」之间切换。
+     * 保留方法以兼容渲染进程的 input:mode 消息（无实际动作）。
      */
     async setTopLevelMode(want) {
-        if (!this.config.desktopLayer || !this.win || this.win.isDestroyed()) {
+        if (!this.win || this.win.isDestroyed()) {
             return true;
         }
-        const target = Boolean(want);
-        if (this.inputSwitching) {
-            this.pendingTopLevel = target;
-            return true;
-        }
-        if (target === this.inputTopLevel) {
-            return true;
-        }
-        this.inputSwitching = true;
-        const startedAt = Date.now();
-        try {
-            if (target) {
-                await this.applyDesktopLayer(false);
-                if (!this.win || this.win.isDestroyed()) {
-                    return true;
-                }
-                this.win.setAlwaysOnTop(true);
-                this.win.show();
-                this.win.focus();
-                this.win.webContents.focus();
-                // 层级切换会重置输入框焦点：立即恢复一次（尽量缩短丢字窗口），100ms 后补一次兜底
-                const restoreFocus = () => {
-                    try {
-                        if (this.win && !this.win.isDestroyed()) {
-                            this.win.webContents.send(CH + ":focus-input");
-                        }
-                    } catch (e) {
-                        // 忽略
-                    }
-                };
-                restoreFocus();
-                setTimeout(restoreFocus, 100);
-                // 强制恢复目标尺寸（DPI 上下文切换可能改动尺寸，二次校正兜底）
-                setTimeout(() => this.enforceSize(), 50);
-                setTimeout(() => this.enforceSize(), 250);
-                this.win.webContents.focus();
-            } else {
-                this.win.setAlwaysOnTop(false);
-                await this.applyDesktopLayer(true);
-            }
-            this.inputTopLevel = target;
-            if (!target) {
-                // 刚挂回桌面层：shell 可能随即重排 z-order，立即安排几次置顶
-                this.scheduleRaise();
-            } else {
-                // 记录「点击 → 窗口可输入」的耗时，用于定位最小化后马上输入时的丢字窗口
-                this.debugLog("input mode on: " + (Date.now() - startedAt) + "ms");
-            }
-        } finally {
-            this.inputSwitching = false;
-            if (this.pendingTopLevel !== undefined && this.pendingTopLevel !== this.inputTopLevel) {
-                const next = this.pendingTopLevel;
-                this.pendingTopLevel = undefined;
-                this.setTopLevelMode(next);
-            } else {
-                this.pendingTopLevel = undefined;
-            }
+        if (want) {
+            // 点击输入框时确保窗口激活（普通窗口点击通常已自动激活，这里兜底）
+            this.win.focus();
         }
         return true;
     }
 
     /**
-     * 桌面层 z-order 看门狗。
-     * Win11 24H2 的 shell 在桌面状态变化（最小化前台窗口、点桌面、Win+D 等）后会把
-     * SHELLDLL_DefView 重新置顶；widget 被压到其下后，鼠标点击会被 DefView 吃掉，
-     * 渲染进程收不到 pointerdown，表现为「窗口看得见但完全点不动」。
-     * 这里用「1 秒轮询 + 思源窗口事件触发」两层兜底，让 helper 自检并重新置顶。
-     */
-    startZOrderWatch() {
-        this.stopZOrderWatch();
-        this.zOrderTimer = setInterval(() => this.checkRaise(), Z_ORDER_CHECK_INTERVAL);
-    }
-
-    stopZOrderWatch() {
-        if (this.zOrderTimer) {
-            clearInterval(this.zOrderTimer);
-            this.zOrderTimer = null;
-        }
-        if (this.raiseTimers) {
-            for (const timer of this.raiseTimers) {
-                clearTimeout(timer);
-            }
-            this.raiseTimers.clear();
-        }
-        this.zOrderChecking = false;
-    }
-
-    /** 只有「桌面层 attach 状态 + 窗口可见」才需要维护；顶层输入模式/隐藏时跳过 */
-    canCheckRaise() {
-        if (!this.config.desktopLayer || !this.win || this.win.isDestroyed()) {
-            return false;
-        }
-        if (this.inputTopLevel || this.inputSwitching) {
-            return false;
-        }
-        return this.win.isVisible();
-    }
-
-    checkRaise() {
-        if (!this.canCheckRaise()) {
-            return;
-        }
-        // 上一次还没回来就跳过：helper 无响应时避免队列无限积压
-        if (this.zOrderChecking) {
-            return;
-        }
-        let hwnd;
-        try {
-            hwnd = this.getHwnd(this.win);
-        } catch (e) {
-            return;
-        }
-        // helper 不可用时：低频尝试重启，同时用 PowerShell 兜底置顶
-        if (!this.helper) {
-            this.tryRestartHelper();
-            this.checkRaiseViaPowerShell(hwnd);
-            return;
-        }
-        this.zOrderChecking = true;
-        this.helperCommand("CHECKRAISE " + hwnd, (ok, response) => {
-            // helper 返回 "OK raised" 说明窗口确实被 SHELLDLL_DefView 压过，本次重新置顶了
-            if (ok && response && response.indexOf("OK raised") >= 0) {
-                const now = Date.now();
-                if (now - this.zOrderRaisedAt > 10000) {
-                    this.zOrderRaisedAt = now;
-                    this.debugLog("z-order restored (was under DefView)");
-                }
-            }
-        }).then((ok) => {
-            this.zOrderChecking = false;
-            if (ok) {
-                return;
-            }
-            const now = Date.now();
-            if (now - this.zOrderFailAt > 5000) {
-                this.zOrderFailAt = now;
-                this.debugLog("z-order check failed");
-            }
-        }, () => {
-            this.zOrderChecking = false;
-        });
-    }
-
-    /** helper 掉线后每 10 秒重试一次启动，避免每秒复制 exe / spawn 的开销 */
-    tryRestartHelper() {
-        const now = Date.now();
-        if (now - this.helperRetryAt < 10000) {
-            return;
-        }
-        this.helperRetryAt = now;
-        this.startHelper();
-    }
-
-    /** helper 不可用时的兜底：每 5 秒最多调一次 PowerShell 置顶（无自检，成本较高） */
-    checkRaiseViaPowerShell(hwnd) {
-        const now = Date.now();
-        if (now - this.zOrderPsAt < 5000) {
-            return;
-        }
-        this.zOrderPsAt = now;
-        try {
-            const scriptPath = path.join(window.siyuan.config.system.workspaceDir, "data", "plugins", PLUGIN_NAME, "desktop-layer.ps1");
-            const {execFile} = require("child_process");
-            execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Hwnd", hwnd, "-Raise"],
-                {windowsHide: true}, () => {
-                    // 兜底失败不影响主功能
-                });
-        } catch (e) {
-            // 忽略
-        }
-    }
-
-    /** 多次延迟触发，覆盖 shell 异步重排的时间窗（minimize 后重排可能滞后几百毫秒） */
-    scheduleRaise() {
-        if (!this.config.desktopLayer) {
-            return;
-        }
-        // 事件密集时限制待执行数量，避免定时器堆积
-        if (this.raiseTimers.size > 12) {
-            return;
-        }
-        for (const delay of Z_ORDER_RAISE_DELAYS) {
-            const timer = setTimeout(() => {
-                this.raiseTimers.delete(timer);
-                this.checkRaise();
-            }, delay);
-            this.raiseTimers.add(timer);
-        }
-    }
-
-    /**
-     * 监听思源自身窗口的显示状态变化：最小化/恢复/隐藏/显示/新窗口都会让 shell
-     * 重排桌面层 z-order，触发一次延迟置顶。
+     * 监听思源自身窗口的显示状态变化（仅用于诊断日志）。
      */
     watchSiyuanWindows() {
         const {BrowserWindow, app} = this.electronMain;
@@ -918,10 +780,18 @@ class TodoWidgetPlugin extends Plugin {
             if (this.siyuanWindowBindings.some((item) => item.win === win)) {
                 return;
             }
-            const onMinimize = () => this.scheduleRaise();
-            const onRestore = () => this.scheduleRaise();
-            const onShow = () => this.scheduleRaise();
-            const onHide = () => this.scheduleRaise();
+            const onMinimize = () => {
+                this.debugLog("event: siyuan minimize");
+            };
+            const onRestore = () => {
+                this.debugLog("event: siyuan restore");
+            };
+            const onShow = () => {
+                this.debugLog("event: siyuan show");
+            };
+            const onHide = () => {
+                this.debugLog("event: siyuan hide");
+            };
             win.on("minimize", onMinimize);
             win.on("restore", onRestore);
             win.on("show", onShow);
@@ -957,6 +827,321 @@ class TodoWidgetPlugin extends Plugin {
             }
         }
         this.siyuanWindowBindings = [];
+    }
+
+    /** 启动时记录环境信息，方便定位系统/版本相关问题 */
+    logEnv() {
+        try {
+            const windows = typeof process.getSystemVersion === "function" ? process.getSystemVersion() : "?";
+            const electron = process.versions && process.versions.electron ? process.versions.electron : "?";
+            const {screen} = this.electronMain;
+            const display = screen.getPrimaryDisplay();
+            this.debugLog("env: windows=" + windows + " electron=" + electron +
+                " dpr=" + display.scaleFactor + " workArea=" + JSON.stringify(display.workArea) +
+                " displays=" + screen.getAllDisplays().length);
+        } catch (e) {
+            this.debugLog("env: error " + String((e && e.message) || e));
+        }
+    }
+
+    /**
+     * 事件驱动：helper 用 SetWinEventHook(EVENT_SYSTEM_FOREGROUND) 推送前台窗口变化、
+     * 用 WH_KEYBOARD_LL 推送 Win+D 按键，这里按行解析（与命令响应共用 stdout，
+     * 命令响应由 helperCommand 的临时监听处理）。
+     */
+    onHelperData(data) {
+        try {
+            this.helperBuffer = (this.helperBuffer || "") + String(data);
+            const lines = this.helperBuffer.split("\n");
+            this.helperBuffer = lines.pop() || "";
+            for (const line of lines) {
+                const text = line.trim();
+                if (text.indexOf("EVENT FG ") === 0) {
+                    this.handleForeground(text.slice("EVENT FG ".length));
+                } else if (text === "EVENT WIND") {
+                    this.onWinDPressed();
+                } else if (text === "EVENT REORDER") {
+                    this.onDesktopReorder();
+                } else if (text.indexOf("HOOK KB ") === 0) {
+                    this.debugLog("helper " + text);
+                }
+            }
+        } catch (e) {
+            // 忽略
+        }
+    }
+
+    /**
+     * 桌面 z-order 重排（Win+D 显示/恢复桌面动画结束）：状态已稳定，立即纠正确认。
+     * 一次切换可能触发多次事件，40ms 去抖合并成一次查询。
+     */
+    onDesktopReorder() {
+        if (this.reorderWaitTimer) {
+            clearTimeout(this.reorderWaitTimer);
+            this.reorderWaitTimer = null;
+        }
+        // 动画结束，解除保护期
+        this.windAnimUntil = 0;
+        this.kickStatePolling();
+        if (this.reorderPendingTimer) {
+            return;
+        }
+        this.reorderPendingTimer = setTimeout(() => {
+            this.reorderPendingTimer = null;
+            this.checkDesktopState("reorder");
+        }, 40);
+    }
+
+    /**
+     * Win+D 按键（helper 低级键盘钩子推送）。
+     * Win+D 是 toggle：按下瞬间就能确定意图 = 当前状态取反。
+     * 先乐观翻转立即生效（桌面动画期间组件已在正确层级，不用等动画结束），
+     * 动画期间暂停轮询（中间态会覆盖乐观值），由 REORDER（动画结束）或 1s 超时纠正确认。
+     */
+    onWinDPressed() {
+        this.debugLog("wind pressed");
+        this.applyDesktopTopmost(!this.desktopTopmost, "wind-optimistic");
+        // 保护期：桌面切换动画期间（实测最长 ~570ms）状态查询都是中间态，
+        // 不轮询也不响应前台事件，避免覆盖乐观值；REORDER（动画结束）或 1s 超时后恢复。
+        this.windAnimUntil = Date.now() + 1000;
+        if (this.reorderWaitTimer) {
+            clearTimeout(this.reorderWaitTimer);
+        }
+        this.reorderWaitTimer = setTimeout(() => {
+            this.reorderWaitTimer = null;
+            this.windAnimUntil = 0;
+            this.kickStatePolling();
+        }, 1000);
+    }
+
+    /** 设置组件层级：show=true 固定在桌面最前（topmost），false 贴回桌面层 */
+    applyDesktopTopmost(show, source) {
+        if (!this.win || this.win.isDestroyed() || this.userHidden) {
+            return;
+        }
+        if (show === this.desktopTopmost) {
+            return;
+        }
+        this.desktopTopmost = show;
+        let hwnd;
+        try {
+            hwnd = this.getHwnd(this.win);
+        } catch (e) {
+            return;
+        }
+        this.helperCommand("TOPMOST " + hwnd + " " + (show ? "1" : "0"), (ok, text) => {
+            this.debugLog("showdesktop=" + show + " (" + source + ") -> topmost " + (show ? 1 : 0) + " : " + String(text || "").trim());
+        });
+        if (show) {
+            try {
+                this.win.show();
+            } catch (e) {
+                // 忽略
+            }
+        }
+    }
+
+    /**
+     * 快速状态轮询窗口：操作后 4 秒内每 120ms 查一次桌面状态。
+     * 新操作只重置窗口起点（延续、不累加），窗口到期后：
+     *   - 仍处于「显示桌面」（topmost）=> 降级为慢速兜底（点击按钮恢复无事件）
+     *   - 已恢复 => 立即停止，不会常驻
+     */
+    kickStatePolling() {
+        // Win+D 动画保护期内不轮询（查询到的是中间态，会覆盖乐观值）
+        if (this.windAnimUntil && Date.now() < this.windAnimUntil) {
+            return;
+        }
+        this.statePollingUntil = Date.now() + STATE_POLL_WINDOW_MS;
+        if (this.statePollTimer) {
+            return;
+        }
+        this.statePollCount = 0;
+        this.statePollTimer = setInterval(() => this.statePollTick(), STATE_POLL_FAST_INTERVAL);
+    }
+
+    statePollTick() {
+        this.statePollCount = (this.statePollCount || 0) + 1;
+        if (Date.now() < this.statePollingUntil) {
+            this.checkDesktopState("poll");
+            return;
+        }
+        if (this.desktopTopmost) {
+            // 显示桌面期间慢速兜底（约 480ms 一次）
+            if (this.statePollCount % STATE_POLL_SLOW_EVERY === 0) {
+                this.checkDesktopState("poll");
+            }
+            return;
+        }
+        this.stopStatePolling();
+    }
+
+    stopStatePolling() {
+        if (this.statePollTimer) {
+            clearInterval(this.statePollTimer);
+            this.statePollTimer = null;
+        }
+    }
+
+    /**
+     * 查询 helper：当前是否处于「显示桌面」状态。
+     * 显示桌面 => 组件 topmost 固定在桌面最前；
+     * 恢复     => 取消 topmost 并贴回桌面层（被应用窗口正常盖住）。
+     */
+    checkDesktopState(source) {
+        if (!this.win || this.win.isDestroyed() || this.userHidden) {
+            if (source === "poll") {
+                this.stopStatePolling();
+            }
+            return;
+        }
+        let hwnd;
+        try {
+            hwnd = this.getHwnd(this.win);
+        } catch (e) {
+            return;
+        }
+        this.helperCommand("SHOWDESKTOP " + hwnd, (ok, text) => {
+            const m = String(text || "").match(/OK\s+([01])/);
+            if (!m) {
+                this.debugLog("showdesktop failed (" + source + "): " + String(text || "").trim());
+                return;
+            }
+            const show = m[1] === "1";
+            if (source !== "poll") {
+                this.debugLog("showdesktop query (" + source + ")=" + show + " current=" + this.desktopTopmost);
+            }
+            this.applyDesktopTopmost(show, source);
+        });
+    }
+
+    /**
+     * 前台窗口变化（点桌面 / 切应用 / 点组件 / 点任务栏）：
+     * 立即查一次（触发式，通常 0ms 生效）+ 快速轮询兜底（中间态纠正）。
+     */
+    handleForeground(info) {
+        if (!info) {
+            return;
+        }
+        this.debugLog("fg " + info);
+        // Win+D 动画保护期内忽略前台事件（桌面切换会产生一串中间态前台变化）
+        if (this.windAnimUntil && Date.now() < this.windAnimUntil) {
+            return;
+        }
+        this.checkDesktopState("fg");
+        this.kickStatePolling();
+    }
+
+    /** 启动时查询一次当前桌面状态，并开启快速轮询窗口；之后由 EVENT FG / EVENT WIND 触发 */
+    startDesktopKeeper() {
+        this.stopDesktopKeeper();
+        if (!this.helper) {
+            return;
+        }
+        this.checkDesktopState("init");
+        this.kickStatePolling();
+    }
+
+    stopDesktopKeeper() {
+        if (this.reorderPendingTimer) {
+            clearTimeout(this.reorderPendingTimer);
+            this.reorderPendingTimer = null;
+        }
+        if (this.reorderWaitTimer) {
+            clearTimeout(this.reorderWaitTimer);
+            this.reorderWaitTimer = null;
+        }
+        this.windAnimUntil = 0;
+        this.stopStatePolling();
+    }
+
+    /** 诊断快照巡检：默认 3 秒一次，只在关键状态变化时写日志（拖动窗口引起的 rect 变化忽略） */
+    startDiagWatch() {
+        this.stopDiagWatch();
+        this.lastDiag = null;
+        this.diagTimer = setInterval(() => this.checkDiag(false), DIAG_INTERVAL);
+    }
+
+    stopDiagWatch() {
+        if (this.diagTimer) {
+            clearInterval(this.diagTimer);
+            this.diagTimer = null;
+        }
+    }
+
+    checkDiag(force) {
+        if (!this.win || this.win.isDestroyed() || !this.helper) {
+            return;
+        }
+        if (this.diagChecking) {
+            return;
+        }
+        let hwnd;
+        try {
+            hwnd = this.getHwnd(this.win);
+        } catch (e) {
+            return;
+        }
+        this.diagChecking = true;
+        this.helperCommand("DIAG " + hwnd, (ok, response) => {
+            if (!ok || !response) {
+                return;
+            }
+            const line = String(response).trim();
+            if (!force && line === this.lastDiag) {
+                return;
+            }
+            this.lastDiag = line;
+            this.debugLog("diag: " + line);
+        }).then(() => {
+            this.diagChecking = false;
+        }, () => {
+            this.diagChecking = false;
+        });
+    }
+
+    /** 手动标记（顶栏点击 / 快捷键）时强制写一条诊断快照 */
+    forceDiag() {
+        this.checkDiag(true);
+    }
+
+    /** 注册诊断快捷键：用户遇到「点不动」时按一下，日志里留一条完整快照。
+     *  依次尝试多个组合，避免被其他软件占用（全局快捷键注册失败很常见）。 */
+    registerDiagHotkey() {
+        const candidates = ["Control+Alt+D", "Control+Alt+Shift+D", "Control+Shift+F12"];
+        try {
+            const {globalShortcut} = this.electronMain;
+            for (const combo of candidates) {
+                let ok = false;
+                try {
+                    ok = globalShortcut.register(combo, () => {
+                        this.debugLog("mark: hotkey " + combo);
+                        this.forceDiag();
+                    });
+                } catch (e) {
+                    ok = false;
+                }
+                if (ok) {
+                    this.diagHotkey = combo;
+                    this.debugLog("hotkey: " + combo + " registered");
+                    return;
+                }
+            }
+            this.debugLog("hotkey: all candidates register-failed (" + candidates.join(", ") + ")");
+        } catch (e) {
+            this.debugLog("hotkey: error " + String((e && e.message) || e));
+        }
+    }
+
+    unregisterDiagHotkey() {
+        try {
+            const {globalShortcut} = this.electronMain;
+            if (this.diagHotkey) {
+                globalShortcut.unregister(this.diagHotkey);
+            }
+        } catch (e) {
+            // 忽略
+        }
     }
 
     registerIpc() {
@@ -1002,10 +1187,7 @@ class TodoWidgetPlugin extends Plugin {
             if (!this.win || this.win.isDestroyed() || !this.targetSize) {
                 return null;
             }
-            // 桌面层子窗口坐标系不同，须等提权到顶层后再跟随鼠标
-            if (this.config.desktopLayer && !this.inputTopLevel) {
-                return null;
-            }
+            // 普通窗口：直接按增量移动（不需要先提权到顶层）
             const dx = Number(payload && payload.dx) || 0;
             const dy = Number(payload && payload.dy) || 0;
             // 每帧同时锁定目标尺寸：跨屏（不同 DPI）拖动时 Windows 会重算窗口尺寸，
@@ -1035,6 +1217,8 @@ class TodoWidgetPlugin extends Plugin {
         });
         ipcMain.removeAllListeners(CH + ":hide");
         ipcMain.on(CH + ":hide", () => {
+            // 用户主动隐藏：标记后 HideWatch 不再把它当作 Win+D 拉回显示
+            this.userHidden = true;
             if (this.win && !this.win.isDestroyed()) {
                 this.win.hide();
             }
