@@ -54,8 +54,15 @@ function currentSiyuanTheme() {
     }
     try {
         const appearance = window.siyuan && window.siyuan.config && window.siyuan.config.appearance;
-        if (appearance && Number(appearance.mode) === 1) {
-            return "light";
+        if (appearance) {
+            // 思源 appearance.mode：0 = light，1 = dark（重启早期 data-theme-mode
+            // 属性尚未就绪时靠它兜底，不能把 1 当成 light）
+            if (Number(appearance.mode) === 1) {
+                return "dark";
+            }
+            if (Number(appearance.mode) === 0) {
+                return "light";
+            }
         }
     } catch (e) {
         // 忽略
@@ -343,36 +350,42 @@ class TodoWidgetPlugin extends Plugin {
         if (!button) {
             return;
         }
+        // 勾固定蓝色（与插件图标一致），三条线用 currentColor 跟随思源主题
+        const iconMarkup =
+            '<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5">' +
+            '<path d="M-0.3 4.5 L2.5 7.3 L6.7 1.2" stroke="#4d9fff"/>' +
+            '<path d="M7.7 5.7 H16.0" stroke="currentColor"/>' +
+            '<path d="M7.7 10.0 H16.0" stroke="currentColor"/>' +
+            '<path d="M7.7 14.3 H16.0" stroke="currentColor"/>' +
+            "</g>";
         try {
-            if (!button.querySelector(".todowidget-topbar-icon")) {
+            const svg = button.querySelector("svg");
+            if (svg) {
+                // 直接替换原 SVG 的图形：按钮尺寸/布局完全沿用思源原样。
+                // 不要用「叠加自定义 SVG + 原图标 opacity:0」——重启后顶栏渲染时序下会不可见。
+                if (svg.getAttribute("data-todowidget") !== "1") {
+                    svg.setAttribute("viewBox", "0 0 16 16");
+                    svg.setAttribute("data-todowidget", "1");
+                    svg.innerHTML = iconMarkup;
+                }
+            } else if (!button.querySelector(".todowidget-topbar-icon")) {
+                // 罕见：按钮内没有 svg（不同思源版本），退回到绝对定位叠加
                 if (getComputedStyle(button).position === "static") {
                     button.style.position = "relative";
                 }
-                // 勾固定蓝色（与插件图标一致），三条线用 currentColor 跟随思源主题
                 const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
                 icon.setAttribute("viewBox", "0 0 16 16");
                 icon.setAttribute("class", "todowidget-topbar-icon");
                 icon.style.cssText =
                     "position:absolute;left:50%;top:50%;width:16px;height:16px;" +
                     "transform:translate(-50%,-50%);pointer-events:none;";
-                icon.innerHTML =
-                    '<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">' +
-                    '<path d="M1.4 6.0 L3.7 8.3 L7.2 3.2" stroke="#4d9fff"/>' +
-                    '<path d="M9.3 3.4 H15.2" stroke="currentColor"/>' +
-                    '<path d="M9.3 7.9 H15.2" stroke="currentColor"/>' +
-                    '<path d="M9.3 12.4 H15.2" stroke="currentColor"/>' +
-                    "</g>";
+                icon.innerHTML = iconMarkup;
                 button.appendChild(icon);
             }
-            const originalSvg = button.querySelector("svg:not(.todowidget-topbar-icon)");
-            if (originalSvg) {
-                // 保留 svg 的占位（不能 display:none，否则按钮宽度会比其他顶栏按钮窄）
-                originalSvg.style.opacity = "0";
-            }
-            // 诊断：记录按钮真实状态（tag / 自定义图标是否在 / 原图标数量 / aria-label）
+            // 诊断：记录按钮真实状态（是否已替换 / svg 数量 / aria-label）
             this.debugLog("topbar diag: tag=" + (button.tagName || "?") +
-                " custom=" + (button.querySelector(".todowidget-topbar-icon") ? 1 : 0) +
-                " origSvg=" + button.querySelectorAll("svg:not(.todowidget-topbar-icon)").length +
+                " replaced=" + (svg && svg.getAttribute("data-todowidget") === "1" ? 1 : 0) +
+                " svgCount=" + button.querySelectorAll("svg").length +
                 " label=" + (button.getAttribute ? (button.getAttribute("aria-label") || "") : "?"));
         } catch (e) {
             this.debugLog("topbar icon error " + String((e && e.message) || e));
@@ -552,8 +565,10 @@ class TodoWidgetPlugin extends Plugin {
         win.webContents.on("did-finish-load", () => this.pushState());
         win.once("ready-to-show", () => {
             if (!win.isDestroyed()) {
-                // 普通窗口：后台显示，不抢焦点
-                win.showInactive();
+                // 激活显示：showInactive 会让窗口停在 z-order 顶部但从未被激活过；
+                // 此时思源本来就是前台，用户点思源不会触发「激活提升 z-order」，
+                // 组件会一直压在其他窗口上。激活一次后窗口才正常参与 z-order。
+                win.show();
             }
         });
 
