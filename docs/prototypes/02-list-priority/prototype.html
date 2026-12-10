@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>任务列表优先级展示原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 24px; }
+  .grid { display: flex; gap: 24px; align-items: flex-start; }
+  .col { width: 300px; }
+  .col-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .rec { font-size: 10px; color: #fff; background: #4d9fff; border-radius: 4px; padding: 1px 5px; font-weight: 500; }
+  .win {
+    background: #1a1b20; color: #e8e8ea; border-radius: 12px;
+    overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.18);
+  }
+  .titlebar { display: flex; align-items: center; padding: 0 14px; height: 42px; font-size: 13px; font-weight: 600; }
+  .titlebar .chev { color: #8e9096; font-weight: 400; margin-left: 3px; }
+  .task {
+    position: relative;
+    display: flex; align-items: flex-start; gap: 11px; padding: 9px 14px;
+    border-top: 1px solid rgba(255,255,255,.045); font-size: 14px;
+  }
+  .cb { flex: none; width: 19px; height: 19px; margin-top: 1px; border: 1.6px solid rgba(59,158,255,.75); border-radius: 50%; }
+  .txt { flex: 1; min-width: 0; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .due { flex: none; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; margin-top: 2px; font-weight: 500; white-space: nowrap; }
+  .due.overdue { color: #f85149; background: rgba(248,81,73,.14); }
+  .due.today { color: #4d9fff; background: rgba(77,159,255,.16); }
+  .due.tomorrow { color: #8e9096; background: rgba(255,255,255,.07); }
+  .note { font-size: 11.5px; color: #6b7280; margin-top: 8px; line-height: 1.7; }
+
+  /* A：行首色条 */
+  .task.a::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; }
+  .task.a.high::before { background: #f85149; }
+  .task.a.mid::before { background: #f5a623; }
+  .task.a.low::before { background: #4a4d53; }
+
+  /* B：标题前圆点 */
+  .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-top: 8px; }
+  .dot.high { background: #f85149; }
+  .dot.mid { background: #f5a623; }
+
+  /* C：行尾标签 */
+  .prio { flex: none; font-size: 10.5px; line-height: 16px; padding: 0 5px; border-radius: 4px; margin-top: 2.5px; font-weight: 500; }
+  .prio.high { color: #f85149; background: rgba(248,81,73,.14); }
+  .prio.mid { color: #f5a623; background: rgba(245,166,35,.14); }
+  .prio.low { color: #8e9096; background: rgba(255,255,255,.06); }
+
+  /* D：小旗图标 */
+  .flag { flex: none; width: 15px; height: 15px; margin-top: 3px; }
+  .flag.high { color: #f85149; }
+  .flag.mid { color: #f5a623; }
+  .flag.low { color: #5c6067; }
+</style>
+</head>
+<body>
+<h1>任务列表 · 优先级展示原型</h1>
+<div class="sub">四种方案 × 高 / 中 / 低 / 无优先级（均与日期徽标共存）</div>
+
+<div class="grid">
+  <div class="col">
+    <div class="col-title">A. 行首色条</div>
+    <div class="win">
+      <div class="titlebar">全部 <span class="chev">▾</span></div>
+      <div class="task a high"><span class="cb"></span><div class="txt">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task a mid"><span class="cb"></span><div class="txt">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task a low"><span class="cb"></span><div class="txt">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="task a"><span class="cb"></span><div class="txt">买咖啡豆</div></div>
+    </div>
+    <div class="note">不占文字空间，扫视快；低优先级也有一条灰条，需要判断是否隐藏。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">B. 标题前圆点 <span class="rec">推荐</span></div>
+    <div class="win">
+      <div class="titlebar">全部 <span class="chev">▾</span></div>
+      <div class="task"><span class="cb"></span><span class="dot high"></span><div class="txt">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="cb"></span><span class="dot mid"></span><div class="txt">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">买咖啡豆</div></div>
+    </div>
+    <div class="note">最轻量：只给高/中显示圆点，低和无优先级不占位，行宽完全不变。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">C. 行尾优先级标签</div>
+    <div class="win">
+      <div class="titlebar">全部 <span class="chev">▾</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">提交周报</div><span class="prio high">高</span><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">产品评审会准备材料</div><span class="prio mid">中</span><span class="due today">今天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复设计稿意见</div><span class="prio low">低</span><span class="due tomorrow">明天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">买咖啡豆</div></div>
+    </div>
+    <div class="note">信息最明确（文字标签），但行尾两个标签会挤压标题，长标题可见字数变少。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">D. 标题前小旗图标</div>
+    <div class="win">
+      <div class="titlebar">全部 <span class="chev">▾</span></div>
+      <div class="task"><span class="cb"></span><svg class="flag high" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg><div class="txt">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="cb"></span><svg class="flag mid" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg><div class="txt">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="cb"></span><svg class="flag low" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg><div class="txt">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">买咖啡豆</div></div>
+    </div>
+    <div class="note">图标语义直观（小旗=优先级），比圆点更有辨识度，宽度占用略大（15px）。</div>
+  </div>
+</div>
+
+<div class="note" style="margin-top:20px;font-size:12px;">
+  颜色建议：高 = #f85149（红）、中 = #f5a623（橙）、低 = 灰或省略。<br>
+  注意圆环颜色已表示任务状态（待处理蓝 / 延迟橙），优先级用「位置 + 独立色块」表达，避免和状态色混淆。
+</div>
+</body>
+</html>

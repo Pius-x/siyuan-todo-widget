@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>筛选菜单图标原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 24px; }
+  .grid { display: flex; gap: 36px; align-items: flex-start; }
+  .col-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .rec { font-size: 10px; color: #fff; background: #4d9fff; border-radius: 4px; padding: 1px 5px; font-weight: 500; }
+
+  .win {
+    width: 320px; height: 340px; background: #1a1b20; color: #e8e8ea;
+    border-radius: 12px; overflow: hidden; position: relative;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18);
+  }
+  .titlebar {
+    display: flex; align-items: center; padding: 0 14px; height: 44px;
+    border-bottom: 1px solid rgba(255,255,255,.04);
+  }
+  .title { flex: 1; display: flex; }
+  .filter-trigger {
+    display: flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 8px; border-radius: 6px;
+    background: transparent; border: none; color: #e8e8ea;
+    font-size: 13px; font-weight: 600; font-family: inherit;
+  }
+  .filter-trigger .chev { color: #8e9096; font-size: 11px; font-weight: 400; }
+  .filter-trigger svg { width: 15px; height: 15px; color: #8e9096; }
+  .title-actions { display: flex; gap: 10px; color: #8e9096; font-size: 15px; }
+
+  .task { display: flex; align-items: flex-start; gap: 11px; padding: 10px 14px; font-size: 14px; }
+  .cb { flex: none; width: 19px; height: 19px; margin-top: 1px; border: 1.6px solid rgba(59,158,255,.75); border-radius: 50%; }
+  .txt { flex: 1; min-width: 0; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .menu {
+    position: absolute; top: 48px; left: 10px; min-width: 148px;
+    background: #232429; border: 1px solid rgba(255,255,255,.1);
+    border-radius: 9px; padding: 5px; box-shadow: 0 12px 30px rgba(0,0,0,.5);
+    z-index: 5;
+  }
+  .menu div {
+    display: flex; align-items: center; gap: 9px;
+    padding: 7px 10px; font-size: 12.5px; color: #d7d9dd;
+    border-radius: 6px; cursor: pointer;
+  }
+  .menu div:hover { background: rgba(255,255,255,.06); }
+  .menu div svg { width: 15px; height: 15px; flex: none; color: #8e9096; }
+  .menu div .flag-high { color: #f85149; }
+  .menu div .flag-mid { color: #f5a623; }
+  .menu div .flag-low { color: #5c6067; }
+  .menu .active-filter { color: #4d9fff; }
+  .menu .active-filter svg { color: #4d9fff; }
+
+  .note { font-size: 11.5px; color: #6b7280; margin-top: 10px; width: 320px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<h1>筛选菜单 · 图标方案</h1>
+<div class="sub">给「全部 / 今天到期 / 近七天 / 高 / 中 / 低」加图标，提升可扫读性 · 日期用细线图标，优先级沿用旗子</div>
+
+<div class="grid">
+  <div>
+    <div class="col-title">变体 1：仅菜单项带图标 <span class="rec">推荐</span></div>
+    <div class="win">
+      <div class="titlebar">
+        <div class="title">
+          <button class="filter-trigger"><span>全部</span><span class="chev">▾</span></button>
+        </div>
+        <div class="title-actions"><span>↻</span><span>⋯</span></div>
+      </div>
+      <div class="task"><span class="cb"></span><div class="txt">整理本周工作周报</div></div>
+      <div class="task"><span class="cb"></span><div class="txt">准备项目评审材料</div></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复客户邮件</div></div>
+
+      <div class="menu">
+        <div class="active-filter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg>
+          全部
+        </div>
+        <div>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>
+          今天到期
+        </div>
+        <div>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M7.5 14.5h9"/></svg>
+          近七天到期
+        </div>
+        <div>
+          <svg class="flag-high" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+          高优先级
+        </div>
+        <div>
+          <svg class="flag-mid" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+          中优先级
+        </div>
+        <div>
+          <svg class="flag-low" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+          低优先级
+        </div>
+      </div>
+    </div>
+    <div class="note">顶栏保持现状（只有文字 + 箭头），改动最小；菜单项一眼可分日期 / 优先级两类。</div>
+  </div>
+
+  <div>
+    <div class="col-title">变体 2：按钮也显示当前筛选图标</div>
+    <div class="win">
+      <div class="titlebar">
+        <div class="title">
+          <button class="filter-trigger">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>
+            <span>今天到期</span><span class="chev">▾</span>
+          </button>
+        </div>
+        <div class="title-actions"><span>↻</span><span>⋯</span></div>
+      </div>
+      <div class="task"><span class="cb"></span><div class="txt">整理本周工作周报</div></div>
+      <div class="task"><span class="cb"></span><div class="txt">准备项目评审材料</div></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复客户邮件</div></div>
+
+      <div class="menu">
+        <div>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg>
+          全部
+        </div>
+        <div class="active-filter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>
+          今天到期
+        </div>
+        <div>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M7.5 14.5h9"/></svg>
+          近七天到期
+        </div>
+        <div>
+          <svg class="flag-high" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+          高优先级
+        </div>
+        <div>
+          <svg class="flag-mid" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+          中优先级
+        </div>
+        <div>
+          <svg class="flag-low" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+          低优先级
+        </div>
+      </div>
+    </div>
+    <div class="note">按钮显示当前筛选（图标 + 文字），不看菜单也知道处在哪个筛选；但顶栏宽度增加约 16px。</div>
+  </div>
+</div>
+</body>
+</html>

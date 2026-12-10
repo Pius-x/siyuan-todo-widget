@@ -119,7 +119,8 @@
     transition: background 0.15s;
   }
   .filter-trigger:hover { background: var(--hover); }
-  .title .chev { font-size: 11px; color: var(--fg-dim); margin-top: 2px; }
+  #filterIcon { display: flex; flex: none; }
+  #filterIcon svg { width: 15px; height: 15px; color: var(--fg-dim); }
   .titlebar button, .menu, .menu * { -webkit-app-region: no-drag; }
   .icon-btn {
     width: 30px; height: 30px;
@@ -139,25 +140,24 @@
   }
   .menu[hidden] { display: none; }
   .menu div {
+    display: flex; align-items: center; gap: 9px;
     padding: 8px 11px; font-size: 13px; color: var(--fg);
     border-radius: 6px; cursor: pointer;
   }
+  .menu div svg { width: 15px; height: 15px; flex: none; color: var(--fg-dim); }
+  .menu div .icon-overdue { color: #f85149; }
+  .menu div .flag-high { color: #f85149; }
+  .menu div .flag-mid { color: #f5a623; }
+  .menu div .flag-low { color: #5c6067; }
   .menu div:hover { background: var(--hover); }
   .menu div.danger { color: #ff7b72; }
   .menu div.active-filter { color: var(--accent); }
+  .menu div.active-filter svg { color: var(--accent); }
+  .menu-sep { border: none; height: 1px; background: var(--divider); margin: 5px 6px; }
   .filter-menu {
     top: 44px; left: 12px; right: auto;
     min-width: 148px;
   }
-  .title .chev {
-    cursor: pointer;
-    padding: 4px 8px;
-    border-radius: 6px;
-    font-size: 15px;
-    line-height: 1;
-    margin-left: 2px;
-  }
-  .title .chev:hover { background: var(--hover); color: var(--fg); }
 
   /* 添加任务 */
   .composer {
@@ -187,9 +187,20 @@
     overflow-y: auto; overflow-x: hidden;
     padding: 6px 8px 8px;
   }
-  .list::-webkit-scrollbar { width: 6px; }
-  .list::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; }
-  .list::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
+  /* 自定义滚动指示条：原生滚动条隐藏（overlay 风格），指示条滚动时淡入、停止后淡出 */
+  .list::-webkit-scrollbar { width: 0; height: 0; }
+  .scroll-indicator {
+    position: absolute;
+    right: 3px;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--scrollbar);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    pointer-events: none;
+    z-index: 20;
+  }
+  .scroll-indicator.visible { opacity: 1; }
 
   .task {
     display: flex; align-items: flex-start; gap: 11px;
@@ -242,6 +253,10 @@
     color: var(--fg);
     word-break: break-word;
     user-select: text;
+    /* 单行截断，全文在详情面板查看 */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .task-text a { color: var(--accent); text-decoration: none; }
   .task-text a:hover { text-decoration: underline; }
@@ -251,6 +266,41 @@
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px;
   }
   .task-text strong { font-weight: 600; }
+
+  /* 截止日期徽标：行尾右对齐，不压缩、不换行 */
+  .due {
+    flex: none;
+    margin-top: 2px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 18px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .due.overdue { color: #f85149; background: rgba(248, 81, 73, 0.14); }
+  .due.today { color: #3fb950; background: rgba(63, 185, 80, 0.14); }
+  .due.tomorrow { color: #f5a623; background: rgba(245, 166, 35, 0.14); }
+  .due.future { color: var(--fg-faint); background: rgba(255, 255, 255, 0.04); }
+  :root[data-theme="light"] .due.overdue { color: #d1242f; background: rgba(209, 36, 47, 0.1); }
+  :root[data-theme="light"] .due.today { color: #1a7f37; background: rgba(26, 127, 55, 0.1); }
+  :root[data-theme="light"] .due.tomorrow { color: #d97706; background: rgba(217, 119, 6, 0.1); }
+  :root[data-theme="light"] .due.future { color: var(--fg-faint); background: rgba(0, 0, 0, 0.04); }
+
+  /* 优先级色条：行首竖条，高红 / 中橙 / 低灰 */
+  .task { position: relative; }
+  .task::before {
+    content: "";
+    position: absolute; left: 0; top: 6px; bottom: 6px;
+    width: 3px; border-radius: 2px;
+    background: transparent;
+  }
+  .task.prio-high::before { background: #f85149; }
+  .task.prio-mid::before { background: #f5a623; }
+  .task.prio-low::before { background: #3e4148; }
+  :root[data-theme="light"] .task.prio-high::before { background: #d1242f; }
+  :root[data-theme="light"] .task.prio-mid::before { background: #d97706; }
+  :root[data-theme="light"] .task.prio-low::before { background: rgba(0, 0, 0, 0.14); }
 
   /* 状态栏 */
   .statusbar {
@@ -288,8 +338,22 @@
     border-radius: var(--radius);
     padding: 14px 16px;
     display: flex; flex-direction: column; gap: 10px;
+    animation: detailIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .detail[hidden] { display: none; }
+  /* 退出：反向滑出 + 淡出，动画结束后再由 JS 设 hidden */
+  .detail.closing {
+    animation: detailOut 0.28s cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+  @keyframes detailIn {
+    from { opacity: 0; transform: translateX(16px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes detailOut {
+    from { opacity: 1; transform: translateX(0); }
+    to { opacity: 0; transform: translateX(16px); }
+  }
   .detail-top {
     display: flex; align-items: center; gap: 8px;
     padding-bottom: 10px;
@@ -303,46 +367,95 @@
   }
   .detail-back:hover { background: var(--hover); color: var(--fg); }
   .detail-date-btn {
-    width: 28px; height: 28px; flex: none;
+    height: 28px; min-width: 28px; flex: none;
     display: flex; align-items: center; justify-content: center;
+    gap: 4px; padding: 0 6px;
     border: 1px solid var(--input-border);
     border-radius: 7px; background: transparent;
     color: var(--fg-dim); cursor: pointer;
   }
-  .detail-date-btn:hover { background: var(--hover); color: var(--fg); }
-  .detail-date-btn.active { color: var(--accent); border-color: rgba(77, 159, 255, 0.5); }
+  .detail-date-btn:hover { background: var(--hover); }
+  /* 日期状态色：图标、文字、边框同色 */
+  .detail-date-btn.today { color: #3fb950; border-color: rgba(63, 185, 80, 0.5); }
+  .detail-date-btn.tomorrow { color: #f5a623; border-color: rgba(245, 166, 35, 0.5); }
+  .detail-date-btn.future { color: var(--fg-dim); border-color: rgba(142, 144, 150, 0.35); }
+  .detail-date-btn.overdue { color: #f85149; border-color: rgba(248, 81, 73, 0.5); }
+  .date-btn-text { font-size: 12px; white-space: nowrap; }
+  :root[data-theme="light"] .detail-date-btn.today { color: #1a7f37; border-color: rgba(26, 127, 55, 0.45); }
+  :root[data-theme="light"] .detail-date-btn.tomorrow { color: #d97706; border-color: rgba(217, 119, 6, 0.45); }
+  :root[data-theme="light"] .detail-date-btn.overdue { color: #d1242f; border-color: rgba(209, 36, 47, 0.45); }
   .status-select {
     display: flex; align-items: center; gap: 7px;
     padding: 4px 8px; border-radius: 6px; cursor: pointer;
     font-size: 12.5px; color: var(--fg-dim);
   }
   .status-select:hover { background: var(--hover); color: var(--fg); }
+  .status-select[hidden] { display: none; }
+  /* 已完成态：绿点绿字 */
+  .status-select.done { color: #3fb950; }
   .status-dot {
     width: 8px; height: 8px; border-radius: 50%;
     background: #3b9eff; flex: none;
   }
-  .status-menu { bottom: 46px; left: 12px; top: auto; min-width: 132px; }
-  .status-menu div { display: flex; align-items: center; gap: 8px; }
-  .date-picker {
-    position: absolute; opacity: 0; pointer-events: none;
-    width: 1px; height: 1px;
+  .status-select.done .status-dot { background: #3fb950; }
+  /* 自定义日期选择面板：颜色全部走主题变量，跟随深色/浅色 */
+  .cal-panel {
+    position: absolute; left: 10px; top: 46px; width: 252px; z-index: 50;
+    background: var(--panel-bg); border: 1px solid var(--input-border);
+    border-radius: 10px; padding: 10px; box-shadow: var(--shadow);
   }
+  .cal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 2px 8px; font-size: 12.5px; font-weight: 600; color: var(--fg);
+  }
+  .cal-nav {
+    width: 22px; height: 22px; display: grid; place-items: center;
+    border: none; background: transparent; color: var(--fg-dim);
+    border-radius: 5px; cursor: pointer; font-size: 14px; line-height: 1;
+  }
+  .cal-nav:hover { background: var(--hover); color: var(--fg); }
+  .cal-week {
+    display: grid; grid-template-columns: repeat(7, 1fr);
+    font-size: 10.5px; color: var(--fg-faint); text-align: center; padding: 2px 0 4px;
+  }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .cal-grid span {
+    height: 28px; line-height: 28px; text-align: center;
+    font-size: 12px; border-radius: 6px; cursor: pointer; color: var(--fg);
+  }
+  .cal-grid span:hover { background: var(--hover); }
+  .cal-grid .out { color: var(--fg-faint); opacity: 0.55; }
+  .cal-grid .today { box-shadow: inset 0 0 0 1px #3fb950; color: #3fb950; }
+  :root[data-theme="light"] .cal-grid .today { box-shadow: inset 0 0 0 1px #1a7f37; color: #1a7f37; }
+  .cal-grid .sel { background: var(--accent); color: #fff; font-weight: 600; box-shadow: none; }
+  /* 选中格 hover 时保持填充色，避免被通用 hover 背景覆盖 */
+  .cal-grid .sel:hover { background: var(--accent); color: #fff; }
+  .cal-quick {
+    display: flex; gap: 6px; padding-top: 8px; margin-top: 8px;
+    border-top: 1px solid var(--divider);
+  }
+  .cal-quick span {
+    flex: 1; text-align: center; height: 26px; line-height: 26px;
+    font-size: 12px; color: var(--fg-dim); background: var(--chip-bg);
+    border-radius: 6px; cursor: pointer;
+  }
+  .cal-quick span:hover { background: var(--chip-active); color: var(--fg); }
+  .cal-quick .cal-clear { color: #f85149; background: rgba(248, 81, 73, 0.1); }
+  .cal-quick .cal-clear:hover { background: rgba(248, 81, 73, 0.16); color: #f85149; }
+  /* 优先级单旗循环：颜色与列表行首色条对齐（高红 / 中橙 / 低灰），点击循环高→中→低 */
   .detail-priority {
     margin-left: auto;
-    display: flex; gap: 2px;
-    background: var(--input-bg);
-    border-radius: 7px; padding: 2px;
+    height: 26px; display: flex; align-items: center; gap: 5px;
+    padding: 0 9px;
+    background: var(--input-bg); border: none; border-radius: 7px;
+    color: var(--fg-dim); font-size: 12px; font-family: inherit; cursor: pointer;
   }
-  .detail-priority button {
-    height: 22px; padding: 0 8px;
-    border: none; background: transparent; color: var(--fg-dim);
-    font-size: 12px; border-radius: 5px; cursor: pointer;
-    font-family: inherit;
-  }
-  .detail-priority button.active { background: var(--chip-active); color: var(--fg); }
-  .detail-priority button.active[data-p="高"] { background: rgba(248, 81, 73, 0.16); color: #f85149; }
-  .detail-priority button.active[data-p="中"] { background: rgba(245, 166, 35, 0.16); color: #f5a623; }
-  .detail-priority button.active[data-p="低"] { background: rgba(142, 144, 150, 0.16); color: var(--fg-dim); }
+  .detail-priority svg { width: 13px; height: 13px; flex: none; }
+  .detail-priority.high { color: #f85149; }
+  .detail-priority.mid { color: #f5a623; }
+  .detail-priority.low { color: var(--fg-dim); }
+  :root[data-theme="light"] .detail-priority.high { color: #d1242f; }
+  :root[data-theme="light"] .detail-priority.mid { color: #d97706; }
   .detail-title {
     width: 100%;
     background: transparent; border: none; outline: none;
@@ -367,11 +480,23 @@
   .detail-actions { display: flex; gap: 8px; }
   .detail-del {
     height: 30px; padding: 0 12px;
-    border: 1px solid var(--input-border); border-radius: 7px;
-    background: transparent; color: #ff7b72; font-size: 12.5px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid transparent; border-radius: 7px;
+    background: rgba(248, 81, 73, 0.09); color: #ff7b72; font-size: 12.5px; cursor: pointer;
     font-family: inherit;
   }
-  .detail-del:hover { background: rgba(255, 123, 114, 0.1); }
+  .detail-del svg { width: 13px; height: 13px; flex: none; }
+  .detail-del:hover { background: rgba(248, 81, 73, 0.15); }
+  .detail-del[hidden] { display: none; }
+  /* 浅色主题：白底上用更深的红 */
+  :root[data-theme="light"] .detail-del { color: #d1242f; background: rgba(209, 36, 47, 0.07); }
+  :root[data-theme="light"] .detail-del:hover { background: rgba(209, 36, 47, 0.13); }
+  /* 第二段确认：实心红，3 秒内再点才真正删除 */
+  .detail-del.confirm {
+    background: #f85149; border-color: #f85149;
+    color: #fff; font-weight: 600;
+  }
+  :root[data-theme="light"] .detail-del.confirm { background: #d1242f; border-color: #d1242f; }
   .detail-done {
     height: 30px; padding: 0 16px;
     border: none; border-radius: 7px;
@@ -427,9 +552,17 @@
   .theme-group button.active {
     background: var(--accent); border-color: var(--accent); color: #fff;
   }
-  /* 刷新按钮旋转：只转图标（按钮边框不动），点击后至少转一圈，刷新完成停止 */
-  #refreshBtn .icon-refresh { display: inline-block; line-height: 1; }
+  /* 刷新按钮：图标旋转；完成后短暂显示 ✓ / ✕ 再恢复 */
+  #refreshBtn .icon-refresh,
+  #refreshBtn .icon-done,
+  #refreshBtn .icon-fail { width: 17px; height: 17px; display: block; }
+  #refreshBtn .icon-done,
+  #refreshBtn .icon-fail { display: none; }
   #refreshBtn.spinning .icon-refresh { animation: refreshSpin 0.6s linear infinite; }
+  #refreshBtn.done .icon-refresh,
+  #refreshBtn.failed .icon-refresh { display: none; }
+  #refreshBtn.done .icon-done { display: block; color: #3fb950; }
+  #refreshBtn.failed .icon-fail { display: block; color: #f85149; }
   @keyframes refreshSpin { to { transform: rotate(360deg); } }
   .check-row {
     display: flex; align-items: center; gap: 9px;
@@ -455,20 +588,57 @@
 <body>
   <div class="card">
     <header class="titlebar">
-      <div class="title"><button type="button" class="filter-trigger" id="filterTrigger" title="筛选"><span id="titleText">全部</span><span class="chev">▾</span></button></div>
+      <div class="title"><button type="button" class="filter-trigger" id="filterTrigger" title="筛选"><span id="filterIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg></span><span id="titleText">全部</span></button></div>
       <div class="title-actions">
-        <button class="icon-btn" id="refreshBtn" title="刷新"><span class="icon-refresh">↻</span></button>
+        <button class="icon-btn" id="refreshBtn" title="刷新">
+          <svg class="icon-refresh" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+          </svg>
+          <svg class="icon-done" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.5l5 5 10-11"/>
+          </svg>
+          <svg class="icon-fail" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>
+          </svg>
+        </button>
         <button class="icon-btn" id="moreBtn" title="更多">⋯</button>
       </div>
     </header>
 
     <div class="menu filter-menu" id="filterMenu" hidden>
-      <div data-f="">全部</div>
-      <div data-f="today">今天到期</div>
-      <div data-f="week">近七天到期</div>
-      <div data-f="high">高优先级</div>
-      <div data-f="medium">中优先级</div>
-      <div data-f="low">低优先级</div>
+      <div data-f="">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg>
+        全部
+      </div>
+      <div data-f="overdue">
+        <svg class="icon-overdue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2" stroke-linecap="round"/></svg>
+        已逾期
+      </div>
+      <div data-f="today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>
+        今天到期
+      </div>
+      <div data-f="week">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M7.5 14.5h9"/></svg>
+        近七天到期
+      </div>
+      <div data-f="nodate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M5 20L19 4.5"/></svg>
+        无截止日期
+      </div>
+      <hr class="menu-sep" />
+      <div data-f="high">
+        <svg class="flag-high" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+        高优先级
+      </div>
+      <div data-f="medium">
+        <svg class="flag-mid" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+        中优先级
+      </div>
+      <div data-f="low">
+        <svg class="flag-low" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
+        低优先级
+      </div>
     </div>
 
     <div class="menu" id="menu" hidden>
@@ -488,6 +658,7 @@
     </div>
 
     <div class="list" id="list"></div>
+    <div class="scroll-indicator" id="scrollIndicator"></div>
 
     <footer class="statusbar">
       <span id="count">0 项未完成</span>
@@ -507,19 +678,30 @@
             <path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M2.6 3.2L4.2 1.7M13.4 3.2L11.8 1.7" stroke-linecap="round"/>
           </svg>
+          <span class="date-btn-text" id="detailDateText"></span>
         </button>
-        <input type="date" id="detailDate" class="date-picker" tabindex="-1">
-        <div class="detail-priority" id="detailPriority">
-          <button data-p="高">高</button>
-          <button data-p="中">中</button>
-          <button data-p="低">低</button>
+        <div class="cal-panel" id="calPanel" hidden>
+          <div class="cal-head">
+            <button class="cal-nav" id="calPrev" type="button" title="上个月">‹</button>
+            <b id="calTitle"></b>
+            <button class="cal-nav" id="calNext" type="button" title="下个月">›</button>
+          </div>
+          <div class="cal-week">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+          </div>
+          <div class="cal-grid" id="calGrid"></div>
+          <div class="cal-quick">
+            <span id="calToday">今天</span>
+            <span id="calTomorrow">明天</span>
+            <span class="cal-clear" id="calClear">清除</span>
+          </div>
         </div>
-      </div>
-      <div class="menu status-menu" id="statusMenu" hidden>
-        <div data-s="待处理"><span class="status-dot" style="background:#3b9eff"></span>待处理</div>
-        <div data-s="延迟"><span class="status-dot" style="background:#f5a623"></span>延迟</div>
-        <div data-s="已完成"><span class="status-dot" style="background:#3fb950"></span>已完成</div>
-        <div data-s="已取消"><span class="status-dot" style="background:#8e9096"></span>已取消</div>
+        <button class="detail-priority" id="detailPriority" title="切换优先级">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/>
+          </svg>
+          <span id="detailPriorityText">低</span>
+        </button>
       </div>
       <input class="detail-title" id="detailTitle" placeholder="标题" spellcheck="false">
       <textarea class="detail-content" id="detailContent" placeholder="+ 输入内容" spellcheck="false"></textarea>
@@ -529,7 +711,12 @@
           <span id="statusText">待处理</span>
         </div>
         <div class="detail-actions">
-          <button class="detail-del" id="detailDelete" title="删除任务">删除</button>
+          <button class="detail-del" id="detailDelete" title="删除任务">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5"/>
+            </svg>
+            <span id="detailDeleteText">删除</span>
+          </button>
           <button class="detail-done" id="detailDone">完成</button>
         </div>
       </div>
@@ -653,6 +840,30 @@
   // 子窗口 → 主进程统一走单向 send（主进程执行完成后通过 :update 推送结果）
   const send = (name, payload) => ipcRenderer.send(CH + ":" + name, payload);
   const listEl = $("list");
+  // 自定义滚动指示条：滚动时按位置/高度更新并淡入，停止 900ms 后淡出
+  const scrollIndicator = $("scrollIndicator");
+  let listScrollTimer = null;
+  function updateScrollIndicator() {
+    const trackHeight = listEl.clientHeight - 8;
+    const maxScroll = listEl.scrollHeight - listEl.clientHeight;
+    if (maxScroll <= 0 || trackHeight <= 0) {
+      scrollIndicator.classList.remove("visible");
+      return false;
+    }
+    const thumbHeight = Math.max(24, trackHeight * listEl.clientHeight / listEl.scrollHeight);
+    const top = listEl.offsetTop + 4 + (listEl.scrollTop / maxScroll) * (trackHeight - thumbHeight);
+    scrollIndicator.style.top = top + "px";
+    scrollIndicator.style.height = thumbHeight + "px";
+    return true;
+  }
+  listEl.addEventListener("scroll", () => {
+    if (!updateScrollIndicator()) {
+      return;
+    }
+    scrollIndicator.classList.add("visible");
+    clearTimeout(listScrollTimer);
+    listScrollTimer = setTimeout(() => scrollIndicator.classList.remove("visible"), 900);
+  }, { passive: true });
   const countEl = $("count");
   const modeDot = $("modeDot");
   const addInput = $("addInput");
@@ -662,6 +873,8 @@
   let lastSignature = "";
   let currentTasksById = {};
   let knownTaskIds = new Set();
+  // 最近一次成功拉取的时间（手动刷新 / 30s 自动轮询都更新），失败时保留旧值
+  let lastSuccessAt = 0;
 
   function escapeHtml(text) {
     return String(text)
@@ -691,18 +904,31 @@
   // 左上角标题显示当前筛选（标题随筛选变化，如「今天到期 ▾」）
   const FILTER_LABELS = {
     "": "全部",
+    overdue: "已逾期",
     today: "今天到期",
     week: "近七天",
+    nodate: "无截止日期",
     high: "高优先级",
     medium: "中优先级",
     low: "低优先级",
+  };
+  /** 顶栏筛选按钮图标：日期类细线图标，优先级类沿用小旗 */
+  const FILTER_ICONS = {
+    "": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg>',
+    overdue: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2" stroke-linecap="round"/></svg>',
+    today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>',
+    week: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M7.5 14.5h9"/></svg>',
+    nodate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M5 20L19 4.5"/></svg>',
+    high: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>',
+    medium: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>',
+    low: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>',
   };
 
   function setFilter(filter) {
     currentFilter = filter || "";
     const filterMenuEl = $("filterMenu");
     if (filterMenuEl) {
-      filterMenuEl.querySelectorAll("div").forEach((item) => {
+      filterMenuEl.querySelectorAll("div[data-f]").forEach((item) => {
         item.classList.toggle("active-filter", (item.dataset.f || "") === currentFilter);
       });
       filterMenuEl.hidden = true;
@@ -710,6 +936,10 @@
     const titleText = $("titleText");
     if (titleText) {
       titleText.textContent = FILTER_LABELS[currentFilter] || "全部";
+    }
+    const filterIcon = $("filterIcon");
+    if (filterIcon) {
+      filterIcon.innerHTML = FILTER_ICONS[currentFilter] || FILTER_ICONS[""];
     }
   }
 
@@ -722,11 +952,17 @@
     const todayEnd = todayStart + 86400000;
     const weekEnd = todayStart + 7 * 86400000;
     return tasks.filter((task) => {
+      if (currentFilter === "overdue") {
+        return task.dueDate && task.dueDate < todayStart;
+      }
       if (currentFilter === "today") {
         return task.dueDate && task.dueDate >= todayStart && task.dueDate < todayEnd;
       }
       if (currentFilter === "week") {
         return task.dueDate && task.dueDate >= todayStart && task.dueDate < weekEnd;
+      }
+      if (currentFilter === "nodate") {
+        return !task.dueDate;
       }
       if (currentFilter === "high") {
         return task.priority === "高";
@@ -765,11 +1001,14 @@
           nextKnownIds.add(task.id);
           const row = document.createElement("div");
           // 仅新出现的行播放入场动画（既有的行不在重建时闪烁）
-          row.className = knownTaskIds.has(task.id) ? "task" : "task enter";
+          const prioClass = priorityClass(task.priority);
+          row.className = (knownTaskIds.has(task.id) ? "task" : "task enter") +
+            (prioClass ? " " + prioClass : "");
           row.dataset.id = task.id;
           row.innerHTML =
             '<span class="checkbox" data-status="' + escapeHtml(task.status || "") + '" title="完成"></span>' +
-            '<div class="task-text">' + inlineMarkdown(task.text) + "</div>";
+            '<div class="task-text">' + inlineMarkdown(task.text) + "</div>" +
+            dueBadgeHtml(task.dueDate);
           // 点击动作统一在全局 pointerdown 捕获阶段处理（见下）；链接也用 pointerdown：
           // 桌面层子窗口下 click 可能丢失，且 pointerdown 打开链接不需要提权（不闪）
           row.querySelectorAll(".task-text a").forEach((link) => {
@@ -795,13 +1034,19 @@
       document.body.classList.toggle("no-drag", Boolean(state.config && state.config.desktopLayer));
       countEl.textContent = tasks.length + " 项未完成";
       modeDot.className = "mode-dot " + (state.mode || "demo");
+      modeDot.title = state.mode === "error" ? (state.error || "") : "";
       if (state.mode === "live") {
-        modeDot.textContent = "实时";
+        // 时间只在收到 :update 推送时更新（见 ipcRenderer.on），切换筛选不会误刷新
+        modeDot.textContent = lastSuccessAt ? formatClock(lastSuccessAt) + " 更新" : "实时";
       } else if (state.mode === "error") {
-        modeDot.textContent = "连接失败：" + (state.error || "未知错误");
+        modeDot.textContent = lastSuccessAt
+          ? "刷新失败 · 上次 " + formatClock(lastSuccessAt)
+          : "刷新失败";
       } else {
         modeDot.textContent = "演示数据";
       }
+      // 列表重建/滚动位置恢复后同步自定义滚动指示条
+      updateScrollIndicator();
     } catch (e) {
       lastSignature = "";
       try {
@@ -868,14 +1113,18 @@
     menu.hidden = !menu.hidden;
     filterMenu.hidden = true;
   });
-  // 刷新按钮旋转：点击后至少转一圈（0.6s），收到刷新结果推送后停止
+  // 刷新按钮：点击后图标旋转（至少转一圈），结果推送后短暂显示 ✓/✕，2s 后恢复
   let refreshSpinAt = 0;
   let refreshSpinTimer = null;
+  let refreshResultTimer = null;
+  let refreshPending = false;
   function startRefreshSpin() {
     const btn = $("refreshBtn");
     if (!btn) {
       return;
     }
+    refreshPending = true;
+    btn.classList.remove("done", "failed");
     refreshSpinAt = Date.now();
     btn.classList.add("spinning");
     clearTimeout(refreshSpinTimer);
@@ -884,6 +1133,7 @@
   }
   function stopRefreshSpin() {
     const btn = $("refreshBtn");
+    refreshPending = false;
     if (!btn || !btn.classList.contains("spinning")) {
       return;
     }
@@ -891,6 +1141,22 @@
     // 保证至少转完一圈
     const remain = Math.max(0, 620 - (Date.now() - refreshSpinAt));
     setTimeout(() => btn.classList.remove("spinning"), remain);
+  }
+  /** 手动刷新有结果：转完当前圈后显示 ✓（成功）/ ✕（失败），2s 后恢复 */
+  function showRefreshResult(ok) {
+    const btn = $("refreshBtn");
+    refreshPending = false;
+    if (!btn) {
+      return;
+    }
+    clearTimeout(refreshSpinTimer);
+    const remain = Math.max(0, 620 - (Date.now() - refreshSpinAt));
+    setTimeout(() => {
+      btn.classList.remove("spinning");
+      btn.classList.add(ok ? "done" : "failed");
+      clearTimeout(refreshResultTimer);
+      refreshResultTimer = setTimeout(() => btn.classList.remove("done", "failed"), 2000);
+    }, remain);
   }
 
   // 独立刷新按钮：pointerdown 触发（桌面层窗口 click 可能不可靠）
@@ -911,17 +1177,20 @@
   // 标题文字 + 下拉箭头是同一个按钮
   $("filterTrigger").addEventListener("click", toggleFilterMenu);
   filterMenu.addEventListener("click", (event) => {
-    const filter = event.target.dataset && event.target.dataset.f;
-    if (filter === undefined) {
+    // 图标是 svg，点击可能落在子元素上，用 closest 找菜单项
+    const item = event.target.closest("div[data-f]");
+    if (!item) {
       return;
     }
-    setFilter(filter);
+    setFilter(item.dataset.f);
     render(currentState);
   });
-  document.addEventListener("click", () => {
+  document.addEventListener("click", (event) => {
     menu.hidden = true;
     filterMenu.hidden = true;
-    statusMenu.hidden = true;
+    if (!calPanel.hidden && event.target && !calPanel.contains(event.target)) {
+      closeCalendar();
+    }
   });
   menu.addEventListener("click", (event) => {
     const act = event.target.dataset.act;
@@ -989,10 +1258,6 @@
     if (event.key !== "Escape") {
       return;
     }
-    if (!statusMenu.hidden) {
-      statusMenu.hidden = true;
-      return;
-    }
     if (!detail.hidden) {
       closeDetail(true);
       return;
@@ -1019,30 +1284,28 @@
   const detail = $("detail");
   const detailTitle = $("detailTitle");
   const detailContent = $("detailContent");
-  const detailDate = $("detailDate");
   const detailDateBtn = $("detailDateBtn");
+  const calPanel = $("calPanel");
+  const calGrid = $("calGrid");
+  const calTitle = $("calTitle");
   const detailBack = $("detailBack");
   const detailPriority = $("detailPriority");
   let detailMode = "edit"; // edit | create
   let detailTaskId = null;
   let detailDueTs = 0;
+  let calYear = 0;
+  let calMonth = 0;
   let detailPriorityValue = "低";
   let detailStatusValue = "待处理";
 
   const statusSelect = $("statusSelect");
-  const statusMenu = $("statusMenu");
-  const STATUS_DOT_COLORS = {
-    "待处理": "#3b9eff",
-    "进行中": "#4d9fff",
-    "延迟": "#f5a623",
-    "已完成": "#3fb950",
-    "已取消": "#8e9096"
-  };
 
+  /** 两态：待处理 ⇄ 已完成；旧数据（延迟/进行中/已取消）一律按待处理展示 */
   function setDetailStatus(value) {
-    detailStatusValue = value || "待处理";
+    detailStatusValue = value === "已完成" ? "已完成" : "待处理";
     $("statusText").textContent = detailStatusValue;
-    $("statusDot").style.background = STATUS_DOT_COLORS[detailStatusValue] || "#3b9eff";
+    $("statusDot").style.background = detailStatusValue === "已完成" ? "#3fb950" : "#3b9eff";
+    statusSelect.classList.toggle("done", detailStatusValue === "已完成");
   }
 
   function formatDate(ts) {
@@ -1051,21 +1314,160 @@
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
 
+  /** 状态栏刷新时间：HH:mm */
+  function formatClock(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  /** 截止日期徽标：逾期红、今天绿、明天橙、更远 MM-dd；无日期不显示。 */
+  function dueBadgeHtml(dueDate) {
+    if (!dueDate) {
+      return "";
+    }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    // 以今天 0 点为基准算天数差，避免「今晚 23:00」被误判为明天
+    const dayDiff = Math.floor((dueDate - todayStart) / 86400000);
+    if (dayDiff < 0) {
+      return '<span class="due overdue">逾期 ' + (-dayDiff) + " 天</span>";
+    }
+    if (dayDiff === 0) {
+      return '<span class="due today">今天</span>';
+    }
+    if (dayDiff === 1) {
+      return '<span class="due tomorrow">明天</span>';
+    }
+    const d = new Date(dueDate);
+    const pad = (n) => String(n).padStart(2, "0");
+    return '<span class="due future">' + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "</span>";
+  }
+
+  /** 优先级色条 class：高红 / 中橙 / 低灰；无优先级不加类 */
+  function priorityClass(priority) {
+    if (priority === "高") {
+      return "prio-high";
+    }
+    if (priority === "中") {
+      return "prio-mid";
+    }
+    if (priority === "低") {
+      return "prio-low";
+    }
+    return "";
+  }
+
   function setPriority(value) {
     detailPriorityValue = value || "低";
-    detailPriority.querySelectorAll("button").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.p === detailPriorityValue);
-    });
+    detailPriority.classList.remove("high", "mid", "low");
+    detailPriority.classList.add(
+      detailPriorityValue === "高" ? "high" : (detailPriorityValue === "中" ? "mid" : "low"),
+    );
+    $("detailPriorityText").textContent = detailPriorityValue;
   }
 
   function setDetailDate(ts) {
     detailDueTs = ts || 0;
-    detailDate.value = detailDueTs ? formatDate(detailDueTs) : "";
     detailDateBtn.title = detailDueTs ? ("截止日期：" + formatDate(detailDueTs)) : "设置截止日期";
-    detailDateBtn.classList.toggle("active", Boolean(detailDueTs));
+    updateDateBtnText();
+    if (calPanel && !calPanel.hidden) {
+      renderCalendar();
+    }
+  }
+
+  /** 日期按钮文案与状态色：今天绿 / 明天橙 / 未来灰 / 逾期红，图标与边框跟随 */
+  function updateDateBtnText() {
+    const textEl = $("detailDateText");
+    if (!textEl) {
+      return;
+    }
+    detailDateBtn.classList.remove("today", "tomorrow", "future", "overdue");
+    if (!detailDueTs) {
+      textEl.textContent = "";
+      textEl.className = "date-btn-text";
+      return;
+    }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const targetStart = new Date(detailDueTs).setHours(0, 0, 0, 0);
+    const dayDiff = Math.round((targetStart - todayStart) / 86400000);
+    let label;
+    let cls;
+    if (dayDiff < 0) {
+      label = "逾期 " + (-dayDiff) + " 天";
+      cls = "overdue";
+    } else if (dayDiff === 0) {
+      label = "今天";
+      cls = "today";
+    } else if (dayDiff === 1) {
+      label = "明天";
+      cls = "tomorrow";
+    } else {
+      const d = new Date(detailDueTs);
+      const pad = (n) => String(n).padStart(2, "0");
+      label = pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      cls = "future";
+    }
+    detailDateBtn.classList.add(cls);
+    textEl.textContent = label;
+    textEl.className = "date-btn-text " + cls;
+  }
+
+  /** 日历定位到选中日期所在月；无日期用今天 */
+  function syncCalendarMonth() {
+    const base = detailDueTs ? new Date(detailDueTs) : new Date();
+    calYear = base.getFullYear();
+    calMonth = base.getMonth();
+  }
+
+  function renderCalendar() {
+    calTitle.textContent = calYear + "年" + (calMonth + 1) + "月";
+    const firstWeekday = new Date(calYear, calMonth, 1).getDay();
+    const start = new Date(calYear, calMonth, 1 - firstWeekday);
+    const todayStart = new Date().setHours(0, 0, 0, 0);
+    const selectedStart = detailDueTs ? new Date(detailDueTs).setHours(0, 0, 0, 0) : 0;
+    calGrid.innerHTML = "";
+    for (let i = 0; i < 42; i++) {
+      const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const ts = day.getTime();
+      const cell = document.createElement("span");
+      const classes = [];
+      if (day.getMonth() !== calMonth) {
+        classes.push("out");
+      }
+      if (ts === todayStart) {
+        classes.push("today");
+      }
+      if (selectedStart && ts === selectedStart) {
+        classes.push("sel");
+      }
+      if (classes.length) {
+        cell.className = classes.join(" ");
+      }
+      cell.textContent = day.getDate();
+      cell.addEventListener("click", (event) => {
+        event.stopPropagation();
+        setDetailDate(ts);
+        closeCalendar();
+      });
+      calGrid.appendChild(cell);
+    }
+  }
+
+  function openCalendar() {
+    syncCalendarMonth();
+    renderCalendar();
+    calPanel.hidden = false;
+  }
+
+  function closeCalendar() {
+    calPanel.hidden = true;
   }
 
   function openDetail(task) {
+    closeCalendar();
+    resetDeleteConfirm();
     if (task) {
       detailMode = "edit";
       detailTaskId = task.id;
@@ -1075,6 +1477,8 @@
       setPriority(task.priority || "低");
       setDetailStatus(task.status || "待处理");
       $("detailDelete").hidden = false;
+      statusSelect.hidden = false;
+      $("detailDone").textContent = "完成";
     } else {
       detailMode = "create";
       detailTaskId = null;
@@ -1084,15 +1488,39 @@
       setPriority("低");
       setDetailStatus("待处理");
       $("detailDelete").hidden = true;
+      // 新建任务默认待处理：不提供状态切换，主按钮文案为「添加」
+      statusSelect.hidden = true;
+      $("detailDone").textContent = "添加";
     }
+    detail.classList.remove("closing");
     detail.hidden = false;
     setTimeout(() => detailTitle.focus(), 60);
+  }
+
+  /** 播放详情退出动画，结束后隐藏；兜底 400ms 防止 animationend 丢失 */
+  function playDetailClose() {
+    if (detail.hidden || detail.classList.contains("closing")) {
+      return;
+    }
+    detail.classList.add("closing");
+    const finishClose = () => {
+      detail.classList.remove("closing");
+      detail.hidden = true;
+    };
+    detail.addEventListener("animationend", finishClose, { once: true });
+    setTimeout(() => {
+      if (!detail.hidden) {
+        finishClose();
+      }
+    }, 400);
   }
 
   function closeDetail(save) {
     if (detail.hidden) {
       return;
     }
+    closeCalendar();
+    resetDeleteConfirm();
     const payload = {
       title: detailTitle.value.trim(),
       content: detailContent.value,
@@ -1100,7 +1528,7 @@
       priority: detailPriorityValue,
       status: detailStatusValue
     };
-    detail.hidden = true;
+    playDetailClose();
     if (!save || !payload.title) {
       return;
     }
@@ -1125,43 +1553,89 @@
     }
   });
   $("detailDone").addEventListener("click", () => closeDetail(true));
+  // 删除两段式确认：第一次点进入确认态（3 秒超时恢复），再点才真正删除
+  let deleteConfirmTimer = null;
+  function resetDeleteConfirm() {
+    clearTimeout(deleteConfirmTimer);
+    const btn = $("detailDelete");
+    if (!btn) {
+      return;
+    }
+    btn.classList.remove("confirm");
+    $("detailDeleteText").textContent = "删除";
+  }
   $("detailDelete").addEventListener("click", () => {
     if (!detailTaskId) {
       return;
     }
-    const id = detailTaskId;
-    detail.hidden = true;
-    send("task:delete", { id });
-  });
-  detailDateBtn.addEventListener("click", () => {
-    try {
-      detailDate.showPicker();
-    } catch (e) {
-      detailDate.click();
-    }
-  });
-  detailDate.addEventListener("change", () => {
-    const value = detailDate.value;
-    setDetailDate(value ? new Date(value + "T00:00:00").getTime() : 0);
-  });
-  detailPriority.addEventListener("click", (event) => {
-    const priority = event.target.dataset && event.target.dataset.p;
-    if (priority) {
-      setPriority(priority);
-    }
-  });
-  detailBack.addEventListener("click", () => closeDetail(true));
-  statusSelect.addEventListener("click", (event) => {
-    event.stopPropagation();
-    statusMenu.hidden = !statusMenu.hidden;
-  });
-  statusMenu.addEventListener("click", (event) => {
-    const value = event.target.dataset && event.target.dataset.s;
-    if (!value) {
+    const btn = $("detailDelete");
+    if (!btn.classList.contains("confirm")) {
+      btn.classList.add("confirm");
+      $("detailDeleteText").textContent = "确认删除？";
+      clearTimeout(deleteConfirmTimer);
+      deleteConfirmTimer = setTimeout(resetDeleteConfirm, 3000);
       return;
     }
-    setDetailStatus(value);
-    statusMenu.hidden = true;
+    clearTimeout(deleteConfirmTimer);
+    const id = detailTaskId;
+    playDetailClose();
+    send("task:delete", { id });
+    resetDeleteConfirm();
+  });
+  detailDateBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (calPanel.hidden) {
+      openCalendar();
+    } else {
+      closeCalendar();
+    }
+  });
+  $("calPrev").addEventListener("click", (event) => {
+    event.stopPropagation();
+    calMonth -= 1;
+    if (calMonth < 0) {
+      calMonth = 11;
+      calYear -= 1;
+    }
+    renderCalendar();
+  });
+  $("calNext").addEventListener("click", (event) => {
+    event.stopPropagation();
+    calMonth += 1;
+    if (calMonth > 11) {
+      calMonth = 0;
+      calYear += 1;
+    }
+    renderCalendar();
+  });
+  $("calToday").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const now = new Date();
+    setDetailDate(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime());
+    closeCalendar();
+  });
+  $("calTomorrow").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const now = new Date();
+    setDetailDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime());
+    closeCalendar();
+  });
+  $("calClear").addEventListener("click", (event) => {
+    event.stopPropagation();
+    setDetailDate(0);
+    closeCalendar();
+  });
+  detailPriority.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const order = ["高", "中", "低"];
+    const index = order.indexOf(detailPriorityValue);
+    setPriority(order[(index + 1) % order.length]);
+  });
+  detailBack.addEventListener("click", () => closeDetail(true));
+  // 状态两态点击切换：待处理 ⇄ 已完成（与优先级旗同样的单键循环）
+  statusSelect.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setDetailStatus(detailStatusValue === "已完成" ? "待处理" : "已完成");
   });
 
   // 标题栏拖动整个窗口（JS 实现：桌面层子窗口下 -webkit-app-region 不可靠）
@@ -1245,12 +1719,10 @@
     // 只靠 document click 收起会让筛选菜单（全部/今天到期…）一直挂在左上角。
     // 触发按钮（⋯ / ▾ / 状态选择）自身不收起，否则它们的 click 无法切换关闭。
     if (target && typeof target.closest === "function" && !target.closest(".menu")) {
-      const isMenuTrigger = target.closest("#moreBtn") || target.closest("#filterTrigger") ||
-          target.closest("#statusSelect");
+      const isMenuTrigger = target.closest("#moreBtn") || target.closest("#filterTrigger");
       if (!isMenuTrigger) {
         menu.hidden = true;
         filterMenu.hidden = true;
-        statusMenu.hidden = true;
       }
     }
     if (!target || typeof target.closest !== "function" || event.button !== 0) {
@@ -1301,9 +1773,15 @@
 
   ipcRenderer.on(CH + ":update", (_event, state) => {
     if (state) {
+      // 只有真实拉取到 live 数据才更新时间（筛选切换走 render 不经过这里）
+      if (state.mode === "live") {
+        lastSuccessAt = Date.now();
+      }
       render(state);
-      // 刷新结果已推送：停止刷新按钮旋转（至少转完一圈由 stopRefreshSpin 保证）
-      stopRefreshSpin();
+      // 手动刷新（按钮旋转中）才展示 ✓/✕ 结果；30s 自动轮询只更新时间
+      if (refreshPending) {
+        showRefreshResult(state.mode !== "error");
+      }
       // 初始化完成（任何推送）后恢复按钮
       const initBtn = $("initFieldsBtn");
       if (initBtn && initBtn.disabled) {

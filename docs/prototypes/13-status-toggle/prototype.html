@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>状态两态点击切换原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 30px;
+  }
+  h1 { font-size: 19px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 22px; }
+  .grid { display: flex; gap: 26px; align-items: flex-start; }
+  .col { width: 300px; }
+  .col-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .rec { font-size: 10px; color: #fff; background: #4d9fff; border-radius: 4px; padding: 1px 5px; font-weight: 500; }
+
+  .win {
+    width: 300px; height: 300px; background: #1a1b20; color: #e8e8ea;
+    border-radius: 12px; overflow: hidden;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18);
+    display: flex; flex-direction: column;
+  }
+  .detail-top {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    border-bottom: 1px solid rgba(255,255,255,.07);
+  }
+  .back { width: 24px; display: grid; place-items: center; color: #8e9096; font-size: 15px; }
+  .date-btn {
+    height: 26px; display: flex; align-items: center; gap: 4px;
+    padding: 0 6px; border: 1px solid rgba(63,185,80,.5); border-radius: 6px;
+    color: #3fb950; font-size: 11.5px;
+  }
+  .date-btn svg { width: 13px; height: 13px; }
+  .prio {
+    margin-left: auto; height: 24px; display: flex; align-items: center; gap: 4px;
+    padding: 0 8px; border-radius: 6px; background: rgba(255,255,255,.05);
+    color: #8e9096; font-size: 11.5px;
+  }
+  .prio svg { width: 12px; height: 12px; }
+
+  .detail-body { flex: 1; padding: 10px 12px; }
+  .detail-title { font-size: 14.5px; font-weight: 600; }
+  .detail-title.input { color: #6d6f76; font-weight: 400; }
+  .detail-content { font-size: 12.5px; color: #6d6f76; margin-top: 6px; }
+
+  .detail-bottom {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; border-top: 1px solid rgba(255,255,255,.08);
+  }
+  .status-select {
+    display: flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 8px; border-radius: 6px;
+    background: rgba(255,255,255,.05); font-size: 12px; color: #e8e8ea;
+  }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #3b9eff; flex: none; }
+  .status-select.done { color: #3fb950; }
+  .status-select.done .status-dot { background: #3fb950; }
+  .btn {
+    margin-left: auto; height: 26px; padding: 0 11px; border-radius: 6px;
+    font-size: 12px; border: 1px solid transparent;
+  }
+  .btn.del { background: rgba(248,81,73,.12); color: #f85149; }
+  .btn.done { background: #4d9fff; color: #fff; }
+
+  .click-hint {
+    position: absolute;
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; color: #4d9fff;
+  }
+  .wrap { position: relative; }
+  .hint { font-size: 12px; color: #6b7280; margin-top: 10px; }
+
+  .note { font-size: 11px; color: #6b7280; margin-top: 8px; line-height: 1.7; }
+  .arrow { display: flex; align-items: center; font-size: 20px; color: #9aa0a6; margin-top: 120px; }
+</style>
+</head>
+<body>
+<h1>任务状态 · 两态点击切换</h1>
+<div class="sub">待处理 ⇄ 已完成（与优先级旗同样的单键循环）· 新建与编辑模式的差异</div>
+
+<div class="grid">
+  <div class="col">
+    <div class="col-title">编辑模式：待处理（默认）</div>
+    <div class="win">
+      <div class="detail-top">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>今天</span>
+        <span class="prio"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</span>
+      </div>
+      <div class="detail-body">
+        <div class="detail-title">产品评审会准备材料</div>
+        <div class="detail-content">+ 输入内容</div>
+      </div>
+      <div class="detail-bottom">
+        <span class="status-select"><span class="status-dot"></span>待处理</span>
+        <button class="btn del">删除</button>
+        <button class="btn done">完成</button>
+      </div>
+    </div>
+    <div class="note">点状态按钮 → 变「已完成」（绿色）；再点 → 回到待处理。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">编辑模式：点击后（已完成）</div>
+    <div class="win">
+      <div class="detail-top">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>今天</span>
+        <span class="prio"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</span>
+      </div>
+      <div class="detail-body">
+        <div class="detail-title">产品评审会准备材料</div>
+        <div class="detail-content">+ 输入内容</div>
+      </div>
+      <div class="detail-bottom">
+        <span class="status-select done"><span class="status-dot"></span>已完成</span>
+        <button class="btn del">删除</button>
+        <button class="btn done">完成</button>
+      </div>
+    </div>
+    <div class="note">保存后该任务从列表移出（列表只显示未完成任务）。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">新建模式：不显示状态 <span class="rec">差异点</span></div>
+    <div class="win">
+      <div class="detail-top">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="prio"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</span>
+      </div>
+      <div class="detail-body">
+        <div class="detail-title input">标题</div>
+        <div class="detail-content">+ 输入内容</div>
+      </div>
+      <div class="detail-bottom">
+        <button class="btn done" style="margin-left:auto">添加</button>
+      </div>
+    </div>
+    <div class="note">新任务默认「待处理」，不提供状态切换；底部主按钮文案为「添加」（编辑模式为「完成」）。</div>
+  </div>
+</div>
+
+<div class="hint">
+  旧数据兼容：思源里已有的「延迟 / 进行中」任务，按钮显示为「待处理」，点击一次直接变「已完成」。
+</div>
+</body>
+</html>

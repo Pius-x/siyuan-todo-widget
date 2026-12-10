@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>详情页优先级旗子原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 24px; }
+  .grid { display: flex; gap: 26px; align-items: flex-start; }
+  .col { width: 300px; }
+  .col-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .rec { font-size: 10px; color: #fff; background: #4d9fff; border-radius: 4px; padding: 1px 5px; font-weight: 500; }
+  .win {
+    background: #1a1b20; color: #e8e8ea; border-radius: 12px;
+    overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.18);
+  }
+  .bar {
+    display: flex; align-items: center; gap: 8px;
+    height: 44px; padding: 0 12px;
+    border-bottom: 1px solid rgba(255,255,255,.05);
+  }
+  .bar:last-child { border-bottom: none; }
+  .back { width: 24px; display: grid; place-items: center; color: #8e9096; font-size: 15px; }
+  .date-btn {
+    height: 26px; display: flex; align-items: center; gap: 4px;
+    padding: 0 6px; border: 1px solid rgba(255,255,255,.1); border-radius: 6px;
+    color: #4d9fff; font-size: 11px;
+  }
+  .date-btn svg { width: 13px; height: 13px; }
+
+  .prio-group {
+    margin-left: auto; display: flex; gap: 2px;
+    background: rgba(255,255,255,.05); border-radius: 7px; padding: 2px;
+  }
+  .pf {
+    height: 22px; min-width: 26px; display: flex; align-items: center; justify-content: center;
+    gap: 4px; padding: 0 5px;
+    border: none; background: transparent; border-radius: 5px; cursor: pointer;
+    color: #5c6067; font-size: 12px;
+  }
+  .pf svg { width: 13px; height: 13px; flex: none; }
+  .pf.active { background: rgba(255,255,255,.1); }
+  .pf.active.high { color: #f85149; }
+  .pf.active.mid { color: #f5a623; }
+  .pf.active.low { color: #e8e8ea; }
+
+  .pf-cycle {
+    margin-left: auto; height: 26px; display: flex; align-items: center; gap: 5px;
+    padding: 0 9px; border-radius: 7px;
+    background: rgba(255,255,255,.07); border: none; cursor: pointer;
+    color: #e8e8ea; font-size: 12px;
+  }
+  .pf-cycle svg { width: 13px; height: 13px; }
+  .pf-cycle.high { color: #f85149; }
+  .pf-cycle.mid { color: #f5a623; }
+
+  .note { font-size: 11.5px; color: #6b7280; margin-top: 8px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<h1>详情页优先级 · 旗子方案</h1>
+<div class="sub">现状：「高 / 中 / 低」文字按钮 · 每行展示对应优先级的选中状态</div>
+
+<div class="grid">
+  <div class="col">
+    <div class="col-title">方案 A：三面旗子（仅图标） <span class="rec">推荐</span></div>
+    <div class="win">
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>今天</span>
+        <div class="prio-group">
+          <button class="pf active high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+          <button class="pf mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+          <button class="pf low"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+        </div>
+      </div>
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>明天</span>
+        <div class="prio-group">
+          <button class="pf high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+          <button class="pf active mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+          <button class="pf low"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+        </div>
+      </div>
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>12-15</span>
+        <div class="prio-group">
+          <button class="pf high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+          <button class="pf mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+          <button class="pf active low"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="note">未选中统一灰旗，选中后旗子变高亮色（高红/中橙/低白）+ 背景块。比文字按钮省约 20px，语义直接。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">方案 B：旗子 + 文字</div>
+    <div class="win">
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>今天</span>
+        <div class="prio-group">
+          <button class="pf active high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>高</button>
+          <button class="pf mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>中</button>
+          <button class="pf low"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</button>
+        </div>
+      </div>
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>明天</span>
+        <div class="prio-group">
+          <button class="pf high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>高</button>
+          <button class="pf active mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>中</button>
+          <button class="pf low"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</button>
+        </div>
+      </div>
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>12-15</span>
+        <div class="prio-group">
+          <button class="pf high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>高</button>
+          <button class="pf mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>中</button>
+          <button class="pf active low"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</button>
+        </div>
+      </div>
+    </div>
+    <div class="note">旗子 + 文字，语义最明确；但三个按钮约 140px，加上日期按钮后 340px 窗口会比较挤。</div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">方案 C：单旗循环</div>
+    <div class="win">
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>今天</span>
+        <button class="pf-cycle high"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>高</button>
+      </div>
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>明天</span>
+        <button class="pf-cycle mid"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>中</button>
+      </div>
+      <div class="bar">
+        <span class="back">‹</span>
+        <span class="date-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8.8" r="5.4"/><path d="M8 5.8v3l2 1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>12-15</span>
+        <button class="pf-cycle"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>低</button>
+      </div>
+    </div>
+    <div class="note">点击在 高→中→低 间循环，占空间最小；但无法直接跳到某个值，切换低→高要点两下。</div>
+  </div>
+</div>
+
+<div class="note" style="margin-top:20px;font-size:12px;">
+  三个方案都保留现有切换逻辑（点击设置优先级、保存时写回），只是把「高/中/低」的渲染换成旗子。
+</div>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>截止日期标识原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef;
+    color: #1f2328;
+    padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 28px; }
+  .grid { display: flex; gap: 28px; align-items: flex-start; }
+  .col-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .badge-rec { font-size: 11px; color: #fff; background: #2f7cf6; border-radius: 4px; padding: 1px 6px; font-weight: 500; }
+  .card {
+    width: 310px; border-radius: 12px; overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0,0,0,.14);
+    margin-bottom: 16px;
+  }
+  .card.dark { background: #1a1b20; color: #e8e8ea; }
+  .card.light { background: #fafafc; color: #1f2328; }
+  .titlebar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid rgba(128,128,128,.14); font-size: 13px; font-weight: 600; }
+  .titlebar .acts { display: flex; gap: 12px; color: #8e9096; font-size: 14px; font-weight: 400; }
+  .task { display: flex; align-items: flex-start; gap: 11px; padding: 10px 14px; border-bottom: 1px solid rgba(128,128,128,.08); font-size: 14.5px; }
+  .task:last-of-type { border-bottom: none; }
+  .checkbox { flex: none; width: 19px; height: 19px; margin-top: 1px; border: 1.6px solid rgba(128,128,128,.45); border-radius: 50%; }
+  .checkbox.todo { border-color: rgba(59,158,255,.75); }
+  .checkbox.delay { border-color: rgba(245,166,35,.85); }
+  .task-text { flex: 1; min-width: 0; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* ---- 方案 A：行尾徽标 ---- */
+  .due { flex: none; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; margin-top: 2px; font-weight: 500; white-space: nowrap; }
+  .due.overdue { color: #f85149; background: rgba(248,81,73,.14); }
+  .due.today { color: #4d9fff; background: rgba(77,159,255,.16); }
+  .due.tomorrow { color: #8e9096; background: rgba(128,128,128,.12); }
+  .due.future { color: #6d6f76; background: rgba(128,128,128,.08); }
+  .light .due.overdue { color: #d1242f; background: rgba(209,36,47,.1); }
+  .light .due.today { color: #2f7cf6; background: rgba(47,124,246,.12); }
+  .light .due.tomorrow { color: #5b626a; background: rgba(0,0,0,.05); }
+  .light .due.future { color: #8a9199; background: rgba(0,0,0,.04); }
+  /* ---- 方案 B：标题内联 ---- */
+  .due-inline { font-size: 12.5px; margin-left: 6px; font-weight: 500; }
+  .due-inline.overdue { color: #f85149; }
+  .due-inline.today { color: #4d9fff; }
+  .due-inline.tomorrow { color: #8e9096; }
+  .due-inline.future { color: #6d6f76; }
+  .light .due-inline.overdue { color: #d1242f; }
+  .light .due-inline.today { color: #2f7cf6; }
+  .light .due-inline.tomorrow { color: #5b626a; }
+  .light .due-inline.future { color: #8a9199; }
+  /* ---- 方案 C：标题下第二行 ---- */
+  .task-main { flex: 1; min-width: 0; }
+  .task-meta { font-size: 11.5px; margin-top: 2px; color: #8e9096; }
+  .light .task-meta { color: #8a9199; }
+  .task-meta .overdue { color: #f85149; }
+  .task-meta .today { color: #4d9fff; }
+  .light .task-meta .overdue { color: #d1242f; }
+  .light .task-meta .today { color: #2f7cf6; }
+  .footer { font-size: 12px; color: #6b7280; margin-top: 10px; line-height: 1.8; }
+  .legend { display: flex; gap: 18px; font-size: 12px; color: #6b7280; margin-top: 22px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<h1>任务行「截止日期标识」原型</h1>
+<div class="sub">贴合现有悬浮窗风格 · 深色 / 浅色双主题 · 同一组示例任务</div>
+
+<div class="grid">
+  <div>
+    <div class="col-title">方案 A：行尾徽标 <span class="badge-rec">推荐</span></div>
+
+    <div class="card dark">
+      <div class="titlebar"><span>全部 ▾</span><span class="acts">↻ ⋯</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="task"><span class="checkbox delay"></span><div class="task-text">整理季度 OKR</div><span class="due future">12-20</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">把季度 OKR 里关于桌面端小组件和多端同步的那部分材料整理成评审文档并提前发给产品、设计、后端负责人确认</div><span class="due today">今天</span></div>
+      <div class="task"><span class="checkbox"></span><div class="task-text">买咖啡豆</div></div>
+    </div>
+
+    <div class="card light">
+      <div class="titlebar"><span>全部 ▾</span><span class="acts">↻ ⋯</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="task"><span class="checkbox delay"></span><div class="task-text">整理季度 OKR</div><span class="due future">12-20</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">把季度 OKR 里关于桌面端小组件和多端同步的那部分材料整理成评审文档并提前发给产品、设计、后端负责人确认</div><span class="due today">今天</span></div>
+      <div class="task"><span class="checkbox"></span><div class="task-text">买咖啡豆</div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="col-title">方案 B：标题内联</div>
+
+    <div class="card dark">
+      <div class="titlebar"><span>全部 ▾</span><span class="acts">↻ ⋯</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">提交周报<span class="due-inline overdue">· 逾期 3 天</span></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">产品评审会准备材料<span class="due-inline today">· 今天</span></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">回复设计稿意见<span class="due-inline tomorrow">· 明天</span></div></div>
+      <div class="task"><span class="checkbox delay"></span><div class="task-text">整理季度 OKR<span class="due-inline future">· 12-20</span></div></div>
+      <div class="task"><span class="checkbox"></span><div class="task-text">买咖啡豆</div></div>
+    </div>
+
+    <div class="card light">
+      <div class="titlebar"><span>全部 ▾</span><span class="acts">↻ ⋯</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">提交周报<span class="due-inline overdue">· 逾期 3 天</span></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">产品评审会准备材料<span class="due-inline today">· 今天</span></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-text">回复设计稿意见<span class="due-inline tomorrow">· 明天</span></div></div>
+      <div class="task"><span class="checkbox delay"></span><div class="task-text">整理季度 OKR<span class="due-inline future">· 12-20</span></div></div>
+      <div class="task"><span class="checkbox"></span><div class="task-text">买咖啡豆</div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="col-title">方案 C：标题下第二行</div>
+
+    <div class="card dark">
+      <div class="titlebar"><span>全部 ▾</span><span class="acts">↻ ⋯</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-main"><div class="task-text">提交周报</div><div class="task-meta"><span class="overdue">逾期 3 天</span> · 高优先级</div></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-main"><div class="task-text">产品评审会准备材料</div><div class="task-meta"><span class="today">今天</span> · 中优先级</div></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-main"><div class="task-text">回复设计稿意见</div><div class="task-meta">明天</div></div></div>
+      <div class="task"><span class="checkbox delay"></span><div class="task-main"><div class="task-text">整理季度 OKR</div><div class="task-meta">12-20 · 低优先级</div></div></div>
+      <div class="task"><span class="checkbox"></span><div class="task-main"><div class="task-text">买咖啡豆</div></div></div>
+    </div>
+
+    <div class="card light">
+      <div class="titlebar"><span>全部 ▾</span><span class="acts">↻ ↻ ⋯</span></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-main"><div class="task-text">提交周报</div><div class="task-meta"><span class="overdue">逾期 3 天</span> · 高优先级</div></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-main"><div class="task-text">产品评审会准备材料</div><div class="task-meta"><span class="today">今天</span> · 中优先级</div></div></div>
+      <div class="task"><span class="checkbox todo"></span><div class="task-main"><div class="task-text">回复设计稿意见</div><div class="task-meta">明天</div></div></div>
+      <div class="task"><span class="checkbox delay"></span><div class="task-main"><div class="task-text">整理季度 OKR</div><div class="task-meta">12-20 · 低优先级</div></div></div>
+      <div class="task"><span class="checkbox"></span><div class="task-main"><div class="task-text">买咖啡豆</div></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <span><span class="swatch" style="background:#f85149"></span>逾期（红）</span>
+  <span><span class="swatch" style="background:#4d9fff"></span>今天（蓝）</span>
+  <span><span class="swatch" style="background:#8e9096"></span>明天（中性）</span>
+  <span><span class="swatch" style="background:#6d6f76"></span>未来（弱化）</span>
+</div>
+<div class="footer">
+  同一组示例：逾期 3 天 / 今天 / 明天 / 12-20 / 无日期（不显示标识）。<br>
+  圆环颜色沿用现有状态色（待处理蓝、延迟橙）；方案 C 额外把优先级放进第二行。
+</div>
+</body>
+</html>

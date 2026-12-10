@@ -1579,15 +1579,66 @@ class TodoWidgetPlugin extends Plugin {
             // 视图排版失败不影响字段补建
         }
 
-        // 5. 校正状态/优先级选项颜色（思源无公开接口，走内部事务 updateAttrViewColOption）
+        // 5. 状态两态对齐：旧值先迁移（延迟/进行中 → 待处理，已取消 → 已完成）
+        try {
+            await this.migrateLegacyStatus(ids);
+        } catch (e) {
+            // 迁移失败不阻塞启动
+        }
+
+        // 6. 标准化状态/优先级选项（思源无公开接口，走内部事务 updateAttrViewColOption）
         try {
             await this.fixOptionColors(ids);
         } catch (e) {
-            // 颜色校正失败不影响功能
+            // 选项校正失败不影响功能
         }
     }
 
-    /** 标准化「状态」「优先级」选项（含颜色）：状态五种、优先级三种 */
+    /**
+     * 启动时把旧状态对齐到两态：
+     * 延迟 / 进行中 → 待处理；已取消 → 已完成。
+     * 幂等：合法值与空值不动；单条失败跳过，不影响其他行。
+     */
+    async migrateLegacyStatus(ids) {
+        let data;
+        try {
+            data = await this.readAttributeView(ids);
+        } catch (e) {
+            return;
+        }
+        const keyValues = (data && data.av && data.av.keyValues) || [];
+        const statusKV = keyValues.find((kv) => kv.key && kv.key.name === STATUS_KEY_NAME);
+        if (!statusKV || !statusKV.key || !statusKV.key.id) {
+            return;
+        }
+        const statusKeyID = statusKV.key.id;
+        let migrated = 0;
+        for (const value of statusKV.values || []) {
+            const blockID = value.blockID || value.id;
+            if (!blockID) {
+                continue;
+            }
+            const current = statusText(value);
+            if (!current || current === STATUS_TODO || current === STATUS_DONE) {
+                continue;
+            }
+            const target = current === STATUS_CANCELLED ? STATUS_DONE : STATUS_TODO;
+            try {
+                await this.setCell(ids, statusKeyID, blockID, {
+                    type: "select",
+                    mSelect: [{content: target, color: STATUS_COLORS[target] || "4"}],
+                });
+                migrated += 1;
+            } catch (e) {
+                // 单条迁移失败跳过
+            }
+        }
+        if (migrated > 0) {
+            console.log("[siyuan-todo-widget] 状态对齐：迁移 " + migrated + " 条旧状态");
+        }
+    }
+
+    /** 标准化「状态」「优先级」选项（含颜色）：状态两态、优先级三种 */
     async fixOptionColors(ids) {
         let data;
         try {
@@ -1607,9 +1658,7 @@ class TodoWidgetPlugin extends Plugin {
                 avID: ids.avID,
                 data: [
                     {name: "待处理", color: "3", desc: ""},
-                    {name: "延迟", color: "2", desc: ""},
                     {name: "已完成", color: "4", desc: ""},
-                    {name: "已取消", color: "5", desc: ""},
                 ],
             });
         }
@@ -1963,9 +2012,10 @@ class TodoWidgetPlugin extends Plugin {
             if (res.code !== 0) {
                 return this.errorState(res.msg || "添加任务失败");
             }
-            // 立即补默认字段（状态「待处理」等），让数据库中的数据完整
+            // 立即补默认字段（状态「待处理」、优先级「低」），与详情新建保持一致；
+            // 不补优先级会导致新行缺少行首优先级色条
             try {
-                await this.applyNewRowFields(ids, text, {});
+                await this.applyNewRowFields(ids, text, {priority: "低"});
             } catch (e) {
                 // 补字段失败不影响添加结果
             }

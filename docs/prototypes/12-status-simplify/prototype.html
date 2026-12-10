@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>任务状态精简分析</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 30px;
+  }
+  h1 { font-size: 19px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 22px; }
+  .grid { display: flex; gap: 26px; align-items: flex-start; }
+  .col { width: 300px; }
+  .col-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .rec { font-size: 10px; color: #fff; background: #4d9fff; border-radius: 4px; padding: 1px 5px; font-weight: 500; }
+
+  .win {
+    width: 300px; height: 250px; background: #1a1b20; color: #e8e8ea;
+    border-radius: 12px; position: relative; overflow: hidden;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18);
+    display: flex; flex-direction: column;
+  }
+  .win .spacer { flex: 1; }
+  .detail-bottom {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; border-top: 1px solid rgba(255,255,255,.08);
+  }
+  .status-select {
+    display: flex; align-items: center; gap: 7px;
+    padding: 4px 8px; border-radius: 6px;
+    background: rgba(255,255,255,.05); font-size: 12.5px; color: #e8e8ea;
+  }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #3b9eff; }
+  .btn { margin-left: auto; height: 28px; padding: 0 12px; border-radius: 6px; font-size: 12px; border: 1px solid transparent; }
+  .btn.danger { background: rgba(248,81,73,.12); color: #f85149; margin-left: auto; }
+  .btn.primary { background: #4d9fff; color: #fff; }
+
+  .status-menu {
+    position: absolute; left: 12px; bottom: 50px; min-width: 132px;
+    background: #232429; border: 1px solid rgba(255,255,255,.1);
+    border-radius: 9px; padding: 5px; box-shadow: 0 12px 30px rgba(0,0,0,.5);
+  }
+  .status-menu div {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 11px; font-size: 13px; color: #e8e8ea;
+    border-radius: 6px;
+  }
+  .status-menu div .status-dot { width: 8px; height: 8px; }
+  .status-menu .active { background: rgba(255,255,255,.08); }
+
+  .note { font-size: 11px; color: #6b7280; margin-top: 8px; line-height: 1.7; }
+  .table { margin-top: 24px; border-collapse: collapse; font-size: 12px; max-width: 980px; }
+  .table th, .table td { border: 1px solid #d8d8dc; padding: 7px 10px; text-align: left; vertical-align: top; }
+  .table th { background: #f4f4f6; font-weight: 600; }
+  .table td.yes { color: #1a7f37; }
+  .table td.no { color: #b42318; }
+</style>
+</head>
+<body>
+<h1>任务状态 · 精简分析</h1>
+<div class="sub">现状 5 个状态值（进行中在插件里没有入口）· 详情面板实际可选 4 项 · 对比三种精简程度</div>
+
+<div class="grid">
+  <div class="col">
+    <div class="col-title">现状：4 个可选状态</div>
+    <div class="win">
+      <div class="spacer"></div>
+      <div class="detail-bottom">
+        <div class="status-select"><span class="status-dot"></span>待处理</div>
+        <button class="btn danger">删除</button>
+        <button class="btn primary">完成</button>
+      </div>
+      <div class="status-menu">
+        <div class="active"><span class="status-dot" style="background:#3b9eff"></span>待处理</div>
+        <div><span class="status-dot" style="background:#f5a623"></span>延迟</div>
+        <div><span class="status-dot" style="background:#3fb950"></span>已完成</div>
+        <div><span class="status-dot" style="background:#8e9096"></span>已取消</div>
+      </div>
+    </div>
+    <div class="note">
+      待处理 / 延迟 / 已完成 / 已取消。数据库中还有「进行中」，但详情菜单里没有入口，属于只能在思源里改的「幽灵状态」。
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">方案 A：3 态（去掉「延迟」）</div>
+    <div class="win">
+      <div class="spacer"></div>
+      <div class="detail-bottom">
+        <div class="status-select"><span class="status-dot"></span>待处理</div>
+        <button class="btn danger">删除</button>
+        <button class="btn primary">完成</button>
+      </div>
+      <div class="status-menu">
+        <div class="active"><span class="status-dot" style="background:#3b9eff"></span>待处理</div>
+        <div><span class="status-dot" style="background:#3fb950"></span>已完成</div>
+        <div><span class="status-dot" style="background:#8e9096"></span>已取消</div>
+      </div>
+    </div>
+    <div class="note">
+      去掉手动「延迟」：逾期由日期自动推导（已逾期筛选 + 红色徽标），不再需要手动标状态。列表橙色圆环随之取消。
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">方案 B：2 态（最简）</div>
+    <div class="win">
+      <div class="spacer"></div>
+      <div class="detail-bottom">
+        <div class="status-select"><span class="status-dot"></span>待处理</div>
+        <button class="btn danger">删除</button>
+        <button class="btn primary">完成</button>
+      </div>
+      <div class="status-menu">
+        <div class="active"><span class="status-dot" style="background:#3b9eff"></span>待处理</div>
+        <div><span class="status-dot" style="background:#3fb950"></span>已完成</div>
+      </div>
+    </div>
+    <div class="note">
+      只有「做了 / 没做」；不想要的任务直接删除。最干净，但丢失「不做了但留痕」的语义。
+    </div>
+  </div>
+</div>
+
+<table class="table">
+  <thead>
+    <tr><th>状态</th><th>插件入口</th><th>列表视觉</th><th>独特价值</th><th>建议</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>待处理</td><td>默认 / 详情菜单</td><td>蓝圆环</td><td>所有任务的起点</td><td class="yes">必需</td></tr>
+    <tr><td>进行中</td><td class="no">无（详情菜单里没有）</td><td class="no">无专用样式</td><td class="no">目前不可达，只能在思源改</td><td class="no">建议删除</td></tr>
+    <tr><td>延迟</td><td>详情菜单</td><td>橙圆环</td><td>手动标「被阻塞/推迟」，不依赖日期</td><td>可删（与「已逾期」日期筛选重叠）</td></tr>
+    <tr><td>已完成</td><td>勾选 / 详情菜单</td><td>移出列表</td><td>完成闭环</td><td class="yes">必需</td></tr>
+    <tr><td>已取消</td><td>详情菜单</td><td>移出列表</td><td>「不做了但留痕」，与删除区分</td><td>可选保留</td></tr>
+  </tbody>
+</table>
+</body>
+</html>

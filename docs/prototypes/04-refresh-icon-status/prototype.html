@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>刷新图标与状态栏原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  h2 { font-size: 14px; margin: 30px 0 12px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 6px; }
+
+  .cands { display: flex; gap: 14px; }
+  .cand {
+    width: 128px; background: #1a1b20; color: #e8e8ea; border-radius: 12px;
+    padding: 16px 12px; text-align: center; box-shadow: 0 6px 18px rgba(0,0,0,.12);
+    position: relative;
+  }
+  .cand.rec { outline: 2px solid #4d9fff; }
+  .cand svg { width: 26px; height: 26px; color: #b9bcc2; display: block; margin: 0 auto; }
+  .cand .name { font-size: 12px; margin-top: 10px; }
+  .cand .desc { font-size: 10.5px; color: #8e9096; margin-top: 3px; line-height: 1.5; }
+  .rec-tag {
+    display: inline-block; font-size: 10px; color: #fff; background: #4d9fff;
+    border-radius: 4px; padding: 1px 6px; margin-top: 7px;
+  }
+
+  .win {
+    width: 320px; background: #1a1b20; color: #e8e8ea; border-radius: 12px;
+    overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.18);
+  }
+  .titlebar { display: flex; align-items: center; padding: 0 14px; height: 44px; }
+  .titlebar .title { flex: 1; font-size: 13px; font-weight: 600; }
+  .titlebar .chev { color: #8e9096; font-weight: 400; margin-left: 3px; }
+  .icon-btn {
+    width: 28px; height: 28px; display: grid; place-items: center;
+    border-radius: 6px; color: #b9bcc2;
+  }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .task {
+    display: flex; align-items: flex-start; gap: 11px; padding: 9px 14px;
+    border-top: 1px solid rgba(255,255,255,.045); font-size: 14px;
+  }
+  .cb { flex: none; width: 19px; height: 19px; margin-top: 1px; border: 1.6px solid rgba(59,158,255,.75); border-radius: 50%; }
+  .txt { flex: 1; min-width: 0; line-height: 1.5; }
+  .due { flex: none; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; margin-top: 2px; font-weight: 500; white-space: nowrap; }
+  .due.overdue { color: #f85149; background: rgba(248,81,73,.14); }
+  .due.today { color: #4d9fff; background: rgba(77,159,255,.16); }
+  .due.tomorrow { color: #8e9096; background: rgba(255,255,255,.07); }
+  .statusbar {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 32px; padding: 0 14px; border-top: 1px solid rgba(255,255,255,.07);
+    font-size: 11.5px; color: #6d6f76;
+  }
+  .mode { display: inline-flex; align-items: center; gap: 5px; }
+  .mode::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #3fb950; }
+  .mode.gray::before { background: #6d6f76; }
+  .mode.red::before { background: #f85149; }
+
+  .states { display: flex; gap: 20px; align-items: flex-start; }
+  .statebox { text-align: center; }
+  .statebox .cap { font-size: 11px; color: #6b7280; margin-top: 8px; }
+  .bar {
+    width: 208px; height: 42px; background: #1a1b20; border-radius: 10px;
+    display: flex; align-items: center; padding: 0 12px; gap: 10px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.12);
+  }
+  .bar .t { flex: 1; font-size: 13px; font-weight: 600; color: #e8e8ea; }
+  .bar .t .chev { color: #8e9096; font-weight: 400; }
+  .spin { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .mid { transform: rotate(140deg); }
+  .ok { color: #3fb950 !important; }
+  .err { color: #f85149 !important; }
+  .err-text { color: #f85149; }
+
+  .note { font-size: 12px; color: #6b7280; margin-top: 16px; line-height: 1.9; }
+  .layout { display: flex; gap: 28px; align-items: flex-start; }
+</style>
+</head>
+<body>
+<h1>刷新图标 & 状态栏刷新时间 · 原型</h1>
+<div class="sub">图标候选 → 顶栏三态 → 完整窗口（右下角显示上次刷新时间，自动刷新也会更新）</div>
+
+<h2>1. 刷新图标候选</h2>
+<div class="cands">
+  <div class="cand">
+    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+    <div class="name">实心圆弧</div>
+    <div class="desc">Material 经典样式，辨识度最高</div>
+  </div>
+  <div class="cand rec">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+      <path d="M20 4v6h-6"/>
+    </svg>
+    <div class="name">细线单弧</div>
+    <div class="desc">与详情面板图标同风格</div>
+    <div class="rec-tag">推荐</div>
+  </div>
+  <div class="cand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 12a8 8 0 0 1 13.5-5.5"/>
+      <path d="M17.5 2.5v4h-4"/>
+      <path d="M20 12a8 8 0 0 1-13.5 5.5"/>
+      <path d="M6.5 21.5v-4h4"/>
+    </svg>
+    <div class="name">细线双弧</div>
+    <div class="desc">同步感更强，稍显复杂</div>
+  </div>
+  <div class="cand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 12a8 8 0 1 1-6-7.75"/>
+      <path d="M14 1.5l3.2 2.9L14 7.3"/>
+    </svg>
+    <div class="name">极简弧 + 箭头</div>
+    <div class="desc">最轻量，小尺寸也清晰</div>
+  </div>
+</div>
+
+<h2>2. 顶栏三态（采用细线单弧）</h2>
+<div class="states">
+  <div class="statebox">
+    <div class="bar">
+      <span class="t">全部 <span class="chev">▾</span></span>
+      <span class="icon-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/>
+        </svg>
+      </span>
+    </div>
+    <div class="cap">空闲</div>
+  </div>
+  <div class="statebox">
+    <div class="bar">
+      <span class="t">全部 <span class="chev">▾</span></span>
+      <span class="icon-btn">
+        <svg class="mid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/>
+        </svg>
+      </span>
+    </div>
+    <div class="cap">刷新中（旋转，纯图标）</div>
+  </div>
+  <div class="statebox">
+    <div class="bar">
+      <span class="t">全部 <span class="chev">▾</span></span>
+      <span class="icon-btn">
+        <svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.5 12.5l5 5 10-11"/>
+        </svg>
+      </span>
+    </div>
+    <div class="cap">完成 ✓（约 2s 后恢复空闲）</div>
+  </div>
+</div>
+
+<h2>3. 完整窗口（右下角：上次刷新时间）</h2>
+<div class="layout">
+  <div>
+    <div class="win">
+      <div class="titlebar">
+        <span class="title">全部 <span class="chev">▾</span></span>
+        <span class="icon-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/>
+          </svg>
+        </span>
+      </div>
+      <div class="task"><span class="cb"></span><div class="txt">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="statusbar"><span>5 项未完成</span><span class="mode">16:32 更新</span></div>
+    </div>
+    <div class="cap" style="font-size:11px;color:#6b7280;margin-top:8px;text-align:center;">空闲：右下角显示上次刷新时间</div>
+  </div>
+
+  <div>
+    <div class="win">
+      <div class="titlebar">
+        <span class="title">全部 <span class="chev">▾</span></span>
+        <span class="icon-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/>
+          </svg>
+        </span>
+      </div>
+      <div class="task"><span class="cb"></span><div class="txt">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="statusbar"><span>5 项未完成</span><span class="mode">16:33 更新</span></div>
+    </div>
+    <div class="cap" style="font-size:11px;color:#6b7280;margin-top:8px;text-align:center;">刷新后（手动 / 30s 自动轮询）：时间同步更新</div>
+  </div>
+</div>
+
+<h2>4. 刷新失败</h2>
+<div class="states">
+  <div class="statebox">
+    <div class="bar">
+      <span class="t">全部 <span class="chev">▾</span></span>
+      <span class="icon-btn">
+        <svg class="err" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>
+        </svg>
+      </span>
+    </div>
+    <div class="cap">失败 ✕（红色，约 2s 后恢复）</div>
+  </div>
+</div>
+
+<div class="layout" style="margin-top:16px;">
+  <div>
+    <div class="win">
+      <div class="titlebar">
+        <span class="title">全部 <span class="chev">▾</span></span>
+        <span class="icon-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/>
+          </svg>
+        </span>
+      </div>
+      <div class="task"><span class="cb"></span><div class="txt">提交周报</div><span class="due overdue">逾期 3 天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">产品评审会准备材料</div><span class="due today">今天</span></div>
+      <div class="task"><span class="cb"></span><div class="txt">回复设计稿意见</div><span class="due tomorrow">明天</span></div>
+      <div class="statusbar"><span>5 项未完成</span><span class="mode red err-text">刷新失败 · 上次 16:32</span></div>
+    </div>
+    <div class="cap" style="font-size:11px;color:#6b7280;margin-top:8px;text-align:center;">有缓存：列表照常显示（数据是旧的），红字标注上次成功时间</div>
+  </div>
+
+  <div>
+    <div class="win">
+      <div class="titlebar">
+        <span class="title">全部 <span class="chev">▾</span></span>
+        <span class="icon-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/>
+          </svg>
+        </span>
+      </div>
+      <div class="task"><div class="txt" style="color:#6d6f76;">暂无数据，点右上角刷新重试</div></div>
+      <div class="statusbar"><span>0 项未完成</span><span class="mode red err-text">刷新失败</span></div>
+    </div>
+    <div class="cap" style="font-size:11px;color:#6b7280;margin-top:8px;text-align:center;">从未成功过：空态提示 + 红字，不显示假时间</div>
+  </div>
+</div>
+
+<div class="note">
+  · 刷新中：图标持续旋转，不出现文字；完成时短暂变绿色 ✓，约 2 秒恢复为刷新图标。<br>
+  · 右下角时间取自最近一次成功拉取（手动刷新 + 30s 自动轮询都会刷新它），失败时保留上次成功时间。<br>
+  · 现有「实时 / 演示数据」状态可以保留在时间左侧，或用点的颜色表示（绿=实时、灰=演示、红=连接失败）。
+</div>
+</body>
+</html>

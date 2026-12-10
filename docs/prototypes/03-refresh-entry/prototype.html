@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>刷新样式原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    background: #ececef; color: #1f2328; padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 26px; }
+  table { border-collapse: separate; border-spacing: 0 10px; }
+  th {
+    font-size: 12px; color: #6b7280; font-weight: 600; text-align: left;
+    padding: 0 12px 4px;
+  }
+  td { vertical-align: middle; padding: 0 12px; }
+  .label { font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .label small { display: block; font-weight: 400; color: #8a9199; font-size: 11px; margin-top: 2px; }
+
+  .bar {
+    position: relative;
+    width: 280px; height: 42px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 12px;
+    background: #1a1b20; color: #e8e8ea;
+    border-radius: 10px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.12);
+    overflow: hidden;
+  }
+  .bar .title { flex: 1; font-size: 13px; font-weight: 600; }
+  .bar .chev { color: #8e9096; font-weight: 400; margin-left: 3px; }
+  .icon { font-size: 16px; color: #b9bcc2; line-height: 1; }
+  .icon.ok { color: #3fb950; }
+  .stamp { font-size: 11.5px; color: #8e9096; }
+  .pill {
+    font-size: 11.5px; line-height: 20px; padding: 0 9px; border-radius: 10px;
+    background: rgba(255,255,255,.08); color: #d7d9dd;
+  }
+  .pill.loading { color: #8e9096; }
+  .pill.ok { background: rgba(63,185,80,.15); color: #3fb950; }
+
+  .spinner {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.18);
+    border-top-color: #4d9fff;
+    animation: spin .8s linear infinite;
+    flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .progress {
+    position: absolute; left: 0; top: 0; height: 2px; width: 62%;
+    background: linear-gradient(90deg, rgba(77,159,255,.2), #4d9fff);
+    border-radius: 0 2px 2px 0;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb950; flex: none; }
+  .note { font-size: 12px; color: #6b7280; margin-top: 20px; line-height: 1.8; }
+  .row-label { width: 150px; }
+</style>
+</head>
+<body>
+<h1>刷新入口 · 样式方案</h1>
+<div class="sub">每个方案展示「空闲 / 刷新中 / 完成反馈」三种状态 · 深色主题（浅色沿用变量自动适配）</div>
+
+<table>
+  <thead>
+    <tr><th class="row-label">方案</th><th>空闲</th><th>刷新中</th><th>完成反馈</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="label">A. 纯图标<small>现状：↻ 旋转，无完成提示</small></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="icon">↻</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="spinner"></span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="icon ok">✓</span></div></td>
+    </tr>
+    <tr>
+      <td class="label">B. 图标 + 顶部进度条<small>刷新时顶部 2px 蓝色进度条</small></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="icon">↻</span></div></td>
+      <td><div class="bar"><div class="progress"></div><div class="title">全部 <span class="chev">▾</span></div><span class="icon">↻</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="icon ok">✓</span></div></td>
+    </tr>
+    <tr>
+      <td class="label">C. 文字胶囊<small>「刷新」→「刷新中…」→「已刷新」</small></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="pill">刷新</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="pill loading">刷新中…</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="pill ok">已刷新</span></div></td>
+    </tr>
+    <tr>
+      <td class="label">D. 时间戳 + 图标<small>把「上次刷新时间」和刷新入口合并</small></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="stamp">16:32</span><span class="icon">↻</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="stamp">刷新中…</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="stamp">16:33</span><span class="icon ok">✓</span></div></td>
+    </tr>
+    <tr>
+      <td class="label">E. 状态点 + 时间<small>用状态点颜色表达数据新鲜度</small></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="dot"></span><span class="stamp">16:32</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="spinner"></span><span class="stamp">刷新中</span></div></td>
+      <td><div class="bar"><div class="title">全部 <span class="chev">▾</span></div><span class="dot"></span><span class="stamp">16:33</span></div></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="note">
+  完成反馈建议显示 0.8~1s 后恢复（A/B/D）或 1.5s 后恢复（C）。<br>
+  D/E 的信息量最大：同时回答「数据什么时候拉的」和「怎么再拉一次」。<br>
+  现有状态栏已有「N 项未完成 / 实时」，刷新时间放顶栏不会和它重复。
+</div>
+</body>
+</html>
