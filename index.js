@@ -1586,6 +1586,13 @@ class TodoWidgetPlugin extends Plugin {
             // 迁移失败不阻塞启动
         }
 
+        // 5.1 补齐空优先级：快速添加的旧任务没有优先级，行首色条缺失
+        try {
+            await this.migrateLegacyPriority(ids);
+        } catch (e) {
+            // 补齐失败不阻塞启动
+        }
+
         // 6. 标准化状态/优先级选项（思源无公开接口，走内部事务 updateAttrViewColOption）
         try {
             await this.fixOptionColors(ids);
@@ -1635,6 +1642,53 @@ class TodoWidgetPlugin extends Plugin {
         }
         if (migrated > 0) {
             console.log("[siyuan-todo-widget] 状态对齐：迁移 " + migrated + " 条旧状态");
+        }
+    }
+
+    /**
+     * 启动时补齐空优先级：优先级为空的任务统一写「低」，保证行首色条完整。
+     * 幂等：已有值的跳过；单条失败不影响其他行。
+     */
+    async migrateLegacyPriority(ids) {
+        let data;
+        try {
+            data = await this.readAttributeView(ids);
+        } catch (e) {
+            return;
+        }
+        const keyValues = (data && data.av && data.av.keyValues) || [];
+        const priorityKV = keyValues.find((kv) => kv.key && kv.key.name === "优先级");
+        const primaryKV = keyValues.find((kv) => kv.key && kv.key.type === "block");
+        if (!priorityKV || !priorityKV.key || !priorityKV.key.id || !primaryKV) {
+            return;
+        }
+        const priorityKeyID = priorityKV.key.id;
+        const priorityOf = (blockID) => {
+            for (const value of priorityKV.values || []) {
+                if ((value.blockID || value.id) === blockID) {
+                    return statusText(value);
+                }
+            }
+            return "";
+        };
+        let migrated = 0;
+        for (const value of primaryKV.values || []) {
+            const blockID = value.blockID || value.id;
+            if (!blockID || priorityOf(blockID)) {
+                continue;
+            }
+            try {
+                await this.setCell(ids, priorityKeyID, blockID, {
+                    type: "select",
+                    mSelect: [{content: "低", color: PRIORITY_COLORS["低"] || "5"}],
+                });
+                migrated += 1;
+            } catch (e) {
+                // 单条失败跳过
+            }
+        }
+        if (migrated > 0) {
+            console.log("[siyuan-todo-widget] 优先级对齐：补齐 " + migrated + " 条空优先级");
         }
     }
 

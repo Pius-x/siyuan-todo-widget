@@ -39,6 +39,9 @@ foreach ($f in $files) {
 New-Item -ItemType Directory -Path (Join-Path $stage "helper") | Out-Null
 Copy-Item (Join-Path $root "helper\Program.cs") (Join-Path $stage "helper\Program.cs")
 
+# images referenced by README (marketplace detail page loads relative images from package.zip)
+Copy-Item (Join-Path $root "assets") (Join-Path $stage "assets") -Recurse
+
 $zip = Join-Path $dist "package.zip"
 $tmpPy = Join-Path $dist "build_zip.py"
 $py = @"

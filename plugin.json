@@ -2,7 +2,7 @@
   "name": "siyuan-todo-widget",
   "author": "Pius-x",
   "url": "https://github.com/Pius-x/siyuan-todo-widget",
-  "version": "1.1.3",
+  "version": "1.2.1",
   "minAppVersion": "3.7.0",
   "kernels": ["windows"],
   "backends": ["windows"],
@@ -22,5 +22,8 @@
   },
   "icon": "icon.png",
   "preview": "preview.png",
+  "funding": {
+    "custom": ["https://github.com/Pius-x/siyuan-todo-widget"]
+  },
   "keywords": ["todo", "widget", "desktop", "待办", "桌面"]
 }
