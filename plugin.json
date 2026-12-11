@@ -2,7 +2,7 @@
   "name": "siyuan-todo-widget",
   "author": "Pius-x",
   "url": "https://github.com/Pius-x/siyuan-todo-widget",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "minAppVersion": "3.7.0",
   "kernels": ["windows"],
   "backends": ["windows"],

@@ -21,6 +21,41 @@ const CH = "siyuan-todo-widget";
 const CONFIG_KEY = "siyuan-todo-widget:config";
 const BOUNDS_KEY = "siyuan-todo-widget:bounds";
 
+// 顶栏图标：独立 SVG 文件（topbar-icon.svg），代码不内联图形
+let topBarIconMarkup = "";
+let topBarIconError = "";
+function loadTopBarIconMarkup() {
+    if (topBarIconMarkup) {
+        return topBarIconMarkup;
+    }
+    // 候选路径：插件模块目录（__dirname）→ 思源工作空间插件目录
+    const candidates = [];
+    if (typeof __dirname === "string" && __dirname) {
+        candidates.push(path.join(__dirname, "topbar-icon.svg"));
+    }
+    try {
+        const workspaceDir = window.siyuan && window.siyuan.config && window.siyuan.config.system &&
+            window.siyuan.config.system.workspaceDir;
+        if (workspaceDir) {
+            candidates.push(path.join(workspaceDir, "data", "plugins", PLUGIN_NAME, "topbar-icon.svg"));
+        }
+    } catch (e) {
+        // 忽略
+    }
+    for (const file of candidates) {
+        try {
+            const svgText = fs.readFileSync(file, "utf8");
+            const match = svgText.match(/<svg[^>]*>([\s\S]*?)<\/svg>/i);
+            topBarIconMarkup = (match ? match[1] : svgText).trim();
+            return topBarIconMarkup;
+        } catch (e) {
+            topBarIconError = file + " -> " + (e && e.message || e);
+        }
+    }
+    topBarIconError = topBarIconError || "no candidate path";
+    return "";
+}
+
 const DEFAULT_CONFIG = {
     blockId: "",
     // 轮询固定 30 秒（不再提供配置项）
@@ -350,21 +385,19 @@ class TodoWidgetPlugin extends Plugin {
         if (!button) {
             return;
         }
-        // 勾固定蓝色（与插件图标一致），三条线用 currentColor 跟随思源主题
-        const iconMarkup =
-            '<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5">' +
-            '<path d="M-0.3 4.5 L2.5 7.3 L6.7 1.2" stroke="#4d9fff"/>' +
-            '<path d="M7.7 5.7 H16.0" stroke="currentColor"/>' +
-            '<path d="M7.7 10.0 H16.0" stroke="currentColor"/>' +
-            '<path d="M7.7 14.3 H16.0" stroke="currentColor"/>' +
-            "</g>";
+        // 顶栏图标来自独立文件 topbar-icon.svg（16×16），代码不内联图形
+        const iconMarkup = loadTopBarIconMarkup();
+        if (!iconMarkup) {
+            this.debugLog("topbar icon svg missing: " + topBarIconError);
+            return;
+        }
         try {
             const svg = button.querySelector("svg");
             if (svg) {
                 // 直接替换原 SVG 的图形：按钮尺寸/布局完全沿用思源原样。
                 // 不要用「叠加自定义 SVG + 原图标 opacity:0」——重启后顶栏渲染时序下会不可见。
                 if (svg.getAttribute("data-todowidget") !== "1") {
-                    svg.setAttribute("viewBox", "0 0 16 16");
+                    svg.setAttribute("viewBox", "0 1.5 16 12");
                     svg.setAttribute("data-todowidget", "1");
                     svg.innerHTML = iconMarkup;
                 }
@@ -374,7 +407,7 @@ class TodoWidgetPlugin extends Plugin {
                     button.style.position = "relative";
                 }
                 const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                icon.setAttribute("viewBox", "0 0 16 16");
+                icon.setAttribute("viewBox", "0 1.5 16 12");
                 icon.setAttribute("class", "todowidget-topbar-icon");
                 icon.style.cssText =
                     "position:absolute;left:50%;top:50%;width:16px;height:16px;" +

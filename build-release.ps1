@@ -20,6 +20,7 @@ $files = @(
     "widget.html",
     "icon.png",
     "preview.webp",
+    "topbar-icon.svg",
     "siyuan-todo-helper.exe",
     "build-helper.bat",
     "win-style.ps1",
