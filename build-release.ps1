@@ -19,7 +19,7 @@ $files = @(
     "index.js",
     "widget.html",
     "icon.png",
-    "preview.png",
+    "preview.webp",
     "siyuan-todo-helper.exe",
     "build-helper.bat",
     "win-style.ps1",

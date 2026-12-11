@@ -17,23 +17,23 @@
 
 **任务列表** · 暗色 / 亮色
 
-![任务列表（暗色 / 亮色）](assets/screenshot-list-pair.png)
+![任务列表（暗色 / 亮色）](assets/screenshot-list-pair.webp)
 
 **新建任务** · 暗色 / 亮色
 
-![新建任务（暗色 / 亮色）](assets/screenshot-create-pair.png)
+![新建任务（暗色 / 亮色）](assets/screenshot-create-pair.webp)
 
 **详情面板** · 暗色 / 亮色
 
-![详情面板（暗色 / 亮色）](assets/screenshot-detail-pair.png)
+![详情面板（暗色 / 亮色）](assets/screenshot-detail-pair.webp)
 
 **自绘月历** · 暗色 / 亮色
 
-![自绘月历（暗色 / 亮色）](assets/screenshot-calendar-pair.png)
+![自绘月历（暗色 / 亮色）](assets/screenshot-calendar-pair.webp)
 
 **筛选菜单** · 暗色 / 亮色
 
-![筛选菜单（暗色 / 亮色）](assets/screenshot-filter-pair.png)
+![筛选菜单（暗色 / 亮色）](assets/screenshot-filter-pair.webp)
 
 ## 规划中
 
@@ -57,6 +57,11 @@
 
 ## 更新日志
 
+### v1.2.3
+
+- 集市图片改用 WebP 无损格式，package.zip 体积从 1.1 MB 降到 648 KB
+- 赞助码缩至 800 宽，体积减半，扫码清晰度不变
+
 ### v1.2.2
 
 - 集市详情页更新：新 banner、暗色 / 亮色界面截图
@@ -76,12 +81,7 @@
 - 修复快速添加的任务缺少优先级、行首无颜色标识的问题
 - 修复切换筛选时刷新时间被误刷新的问题
 
-### v1.1.3
-
-- 精简集市详情页 README：改为「核心体验 + 功能表格 + 更新日志」结构
-
 完整更新日志见 [CHANGELOG.md](https://github.com/Pius-x/siyuan-todo-widget/blob/main/CHANGELOG.md)。
-
 ## 反馈
 
 遇到问题或有功能建议，欢迎反馈：
