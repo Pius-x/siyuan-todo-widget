@@ -1214,7 +1214,15 @@ class TodoWidgetPlugin extends Plugin {
             });
         };
         on("query", () => this.getState());
-        on("refresh", () => this.getState());
+        on("refresh", async () => {
+            // 手动刷新先触发思源云同步，拉取其他端最新数据；未配置 / 离线 / 同步中失败则忽略
+            try {
+                await fetchSyncPost("/api/sync/performSync", {});
+            } catch (e) {
+                // 忽略，继续读本地
+            }
+            return this.getState();
+        });
         on("log", (text) => {
             this.debugLog(String(text || ""));
             return null;
