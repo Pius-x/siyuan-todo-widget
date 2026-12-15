@@ -617,7 +617,15 @@ class TodoWidgetPlugin extends Plugin {
 
         try {
             const htmlPath = path.join(window.siyuan.config.system.workspaceDir, "data", "plugins", PLUGIN_NAME, "widget.html");
-            const html = fs.readFileSync(htmlPath, "utf8");
+            let html = fs.readFileSync(htmlPath, "utf8");
+            // data: URL 页面无法解析 `<script src="相对路径">`：把 filter-icons.js 内联进去
+            try {
+                const iconsPath = path.join(path.dirname(htmlPath), "filter-icons.js");
+                const iconsJs = fs.readFileSync(iconsPath, "utf8");
+                html = html.replace('<script src="filter-icons.js"></script>', () => "<script>\n" + iconsJs + "\n</script>");
+            } catch (e) {
+                // 缺少外置图标文件时保持原样
+            }
             win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
         } catch (e) {
             win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(

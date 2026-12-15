@@ -18,6 +18,7 @@ $files = @(
     "plugin.json",
     "index.js",
     "widget.html",
+    "filter-icons.js",
     "icon.png",
     "preview.webp",
     "topbar-icon.svg",

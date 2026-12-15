@@ -106,6 +106,7 @@
   .filter-trigger {
     display: flex;
     align-items: center;
+    line-height: 1;
     gap: 5px;
     border: none;
     background: transparent;
@@ -119,8 +120,34 @@
     transition: background 0.15s;
   }
   .filter-trigger:hover { background: var(--hover); }
-  #filterIcon { display: flex; flex: none; }
-  #filterIcon svg { width: 15px; height: 15px; color: var(--fg-dim); }
+  #filterIcon { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; flex: none; }
+  #filterIcon svg { width: 17px; height: 17px; color: var(--fg-dim); }
+  #titleText { line-height: 1; }
+  /* 筛选图标语义色：菜单与顶栏共用同一套（data-filter / data-f） */
+  #filterIcon[data-filter="overdue"] svg,
+  #filterIcon[data-filter="high"] svg,
+  #filterMenu div[data-f="overdue"] svg,
+  #filterMenu div[data-f="high"] svg { color: #f85149; }
+  #filterIcon[data-filter="today"] svg,
+  #filterMenu div[data-f="today"] svg { color: #3fb950; }
+  #filterIcon[data-filter="week"] svg,
+  #filterMenu div[data-f="week"] svg { color: #4d9fff; }
+  #filterIcon[data-filter="medium"] svg,
+  #filterMenu div[data-f="medium"] svg { color: #f5a623; }
+  #filterIcon[data-filter="low"] svg,
+  #filterMenu div[data-f="low"] svg { color: #5c6067; }
+  :root[data-theme="light"] #filterIcon[data-filter="overdue"] svg,
+  :root[data-theme="light"] #filterIcon[data-filter="high"] svg,
+  :root[data-theme="light"] #filterMenu div[data-f="overdue"] svg,
+  :root[data-theme="light"] #filterMenu div[data-f="high"] svg { color: #d1242f; }
+  :root[data-theme="light"] #filterIcon[data-filter="today"] svg,
+  :root[data-theme="light"] #filterMenu div[data-f="today"] svg { color: #1a7f37; }
+  :root[data-theme="light"] #filterIcon[data-filter="week"] svg,
+  :root[data-theme="light"] #filterMenu div[data-f="week"] svg { color: #2f7cf6; }
+  :root[data-theme="light"] #filterIcon[data-filter="medium"] svg,
+  :root[data-theme="light"] #filterMenu div[data-f="medium"] svg { color: #d97706; }
+  :root[data-theme="light"] #filterIcon[data-filter="low"] svg,
+  :root[data-theme="light"] #filterMenu div[data-f="low"] svg { color: rgba(0, 0, 0, 0.45); }
   .titlebar button, .menu, .menu * { -webkit-app-region: no-drag; }
   .icon-btn {
     width: 30px; height: 30px;
@@ -145,14 +172,10 @@
     border-radius: 6px; cursor: pointer;
   }
   .menu div svg { width: 15px; height: 15px; flex: none; color: var(--fg-dim); }
-  .menu div .icon-overdue { color: #f85149; }
-  .menu div .flag-high { color: #f85149; }
-  .menu div .flag-mid { color: #f5a623; }
-  .menu div .flag-low { color: #5c6067; }
   .menu div:hover { background: var(--hover); }
   .menu div.danger { color: #ff7b72; }
+  /* 选中筛选：只文字变蓝，图标保持自己的颜色 */
   .menu div.active-filter { color: var(--accent); }
-  .menu div.active-filter svg { color: var(--accent); }
   .menu-sep { border: none; height: 1px; background: var(--divider); margin: 5px 6px; }
   .filter-menu {
     top: 44px; left: 12px; right: auto;
@@ -627,7 +650,7 @@
 <body>
   <div class="card">
     <header class="titlebar">
-      <div class="title"><button type="button" class="filter-trigger" id="filterTrigger" title="筛选"><span id="filterIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg></span><span id="titleText">全部</span></button></div>
+      <div class="title"><button type="button" class="filter-trigger" id="filterTrigger" title="筛选"><span id="filterIcon"></span><span id="titleText">全部</span></button></div>
       <div class="title-actions">
         <button class="icon-btn" id="refreshBtn" title="刷新">
           <svg class="icon-refresh" viewBox="0 0 24 24" aria-hidden="true">
@@ -645,39 +668,15 @@
     </header>
 
     <div class="menu filter-menu" id="filterMenu" hidden>
-      <div data-f="">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg>
-        全部
-      </div>
-      <div data-f="overdue">
-        <svg class="icon-overdue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2" stroke-linecap="round"/></svg>
-        已逾期
-      </div>
-      <div data-f="today">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>
-        今天到期
-      </div>
-      <div data-f="week">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M7.5 14.5h9"/></svg>
-        近七天到期
-      </div>
-      <div data-f="nodate">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M5 20L19 4.5"/></svg>
-        无截止日期
-      </div>
+      <div data-f="">全部</div>
+      <div data-f="overdue">已逾期</div>
+      <div data-f="today">今天到期</div>
+      <div data-f="week">近七天到期</div>
+      <div data-f="nodate">无截止日期</div>
       <hr class="menu-sep" />
-      <div data-f="high">
-        <svg class="flag-high" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
-        高优先级
-      </div>
-      <div data-f="medium">
-        <svg class="flag-mid" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
-        中优先级
-      </div>
-      <div data-f="low">
-        <svg class="flag-low" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>
-        低优先级
-      </div>
+      <div data-f="high">高优先级</div>
+      <div data-f="medium">中优先级</div>
+      <div data-f="low">低优先级</div>
     </div>
 
     <div class="menu" id="menu" hidden>
@@ -804,6 +803,7 @@
     </div>
   </div>
 
+<script src="filter-icons.js"></script>
 <script>
   const CH = "siyuan-todo-widget";
   const isElectron = typeof require === "function";
@@ -961,23 +961,27 @@
     "": "全部",
     overdue: "已逾期",
     today: "今天到期",
-    week: "近七天",
+    week: "近七天到期",
     nodate: "无截止日期",
     high: "高优先级",
     medium: "中优先级",
     low: "低优先级",
   };
   /** 顶栏筛选按钮图标：日期类细线图标，优先级类沿用小旗 */
-  const FILTER_ICONS = {
-    "": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></svg>',
-    overdue: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2" stroke-linecap="round"/></svg>',
-    today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4"/><circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/></svg>',
-    week: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M7.5 14.5h9"/></svg>',
-    nodate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="5.5" width="17" height="14.5" rx="2"/><path d="M3.5 10h17M8 3.5v4M16 3.5v4M5 20L19 4.5"/></svg>',
-    high: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>',
-    medium: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>',
-    low: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18h2v-7h10l-2.5-4L18 3H6z"/></svg>',
-  };
+  // 筛选图标单一源：filter-icons.js（菜单与顶栏共用同一份）
+  const FILTER_ICONS = window.FILTER_ICONS || {};
+  /** 把单一源图标注入筛选菜单（HTML 里只保留文案） */
+  function renderFilterMenuIcons() {
+    const filterMenuEl = $("filterMenu");
+    if (!filterMenuEl) {
+      return;
+    }
+    filterMenuEl.querySelectorAll("div[data-f]").forEach((item) => {
+      const key = item.dataset.f || "";
+      item.insertAdjacentHTML("afterbegin", FILTER_ICONS[key] || FILTER_ICONS[""] || "");
+    });
+  }
+  renderFilterMenuIcons();
 
   function setFilter(filter) {
     currentFilter = filter || "";
@@ -994,7 +998,8 @@
     }
     const filterIcon = $("filterIcon");
     if (filterIcon) {
-      filterIcon.innerHTML = FILTER_ICONS[currentFilter] || FILTER_ICONS[""];
+      filterIcon.innerHTML = FILTER_ICONS[currentFilter] || FILTER_ICONS[""] || "";
+      filterIcon.dataset.filter = currentFilter;
     }
   }
 
@@ -1937,6 +1942,8 @@
     }
   });
 
+  // 初始化筛选按钮图标 / 文案（与菜单共用 filter-icons.js 单一源）
+  setFilter("");
   send("query");
 </script>
 </body>
