@@ -131,6 +131,15 @@ const PRIORITY_COLORS = {
     "中": "2",
     "低": "5",
 };
+// 写入前只接受合法选项值：避免脏数据（如含替换字符的旧值）继续写入数据库
+const VALID_PRIORITIES = ["高", "中", "低"];
+const VALID_STATUSES = [STATUS_TODO, STATUS_DONE];
+function pickPriority(value) {
+    return VALID_PRIORITIES.indexOf(value) >= 0 ? value : "低";
+}
+function pickStatus(value) {
+    return VALID_STATUSES.indexOf(value) >= 0 ? value : STATUS_TODO;
+}
 // 数据库任务字段（按期望顺序；主键=标题，内置，排第一）
 const REQUIRED_FIELDS = [
     {name: "状态", type: "select"},
@@ -300,6 +309,7 @@ class TodoWidgetPlugin extends Plugin {
         this.pollTimer = null;
         this.demoTasks = DEMO_TASKS.map((task) => ({...task}));
         this.fieldsInitialized = false;
+        this.fieldsInitializing = false;
         this.fieldIds = {};
         this.lastBounds = null;
         this.resizeSaveTimer = null;
@@ -1441,13 +1451,17 @@ class TodoWidgetPlugin extends Plugin {
             return {mode: "demo", tasks: this.demoTasks.map((task) => ({...task})), config, theme};
         }
         try {
-            if (!this.fieldsInitialized) {
-                // 首次连接：补建/排序字段并设置看板分组（失败不阻塞读取）
-                try {
-                    await this.initializeFields(false);
-                } catch (e) {
-                    // 忽略初始化失败，继续读取
-                }
+            // 初始化 / 启动修复放后台执行，不阻塞首次读取；完成后重新读取并推送刷新
+            if (!this.fieldsInitialized && !this.fieldsInitializing) {
+                this.fieldsInitializing = true;
+                this.initializeFields(false)
+                    .catch(() => {
+                        // 忽略初始化失败
+                    })
+                    .finally(() => {
+                        this.fieldsInitializing = false;
+                        this.pushState();
+                    });
             }
             const result = await this.fetchAvRows();
             const tasks = this.parseTasks(result && result.data);
@@ -1536,6 +1550,72 @@ class TodoWidgetPlugin extends Plugin {
                 .map((item) => item.key).filter(Boolean);
             primary = keys.find((key) => key.type === "block");
         }
+
+        // 1.5 字段类型校正：已存在的字段类型与预期不符时改过来（保留可转换的数据）
+        let typeFixed = false;
+        for (const field of REQUIRED_FIELDS) {
+            const existing = keys.find((key) => key.name === field.name);
+            if (!existing || existing.type === field.type) {
+                continue;
+            }
+            try {
+                const txRes = await fetchSyncPost("/api/transactions", {
+                    reqId: Date.now(),
+                    session: PLUGIN_NAME,
+                    app: PLUGIN_NAME,
+                    transactions: [{
+                        doOperations: [{
+                            action: "updateAttrViewCol",
+                            id: existing.id,
+                            avID: ids.avID,
+                            name: field.name,
+                            type: field.type,
+                        }],
+                        undoOperations: [],
+                    }],
+                });
+                if (txRes.code === 0) {
+                    typeFixed = true;
+                    this.debugLog("column type fixed: " + field.name + " -> " + field.type);
+                }
+            } catch (e) {
+                // 改类型失败忽略
+            }
+        }
+        if (typeFixed) {
+            data = await this.readAttributeView(ids);
+            keys = ((data && data.av && data.av.keyValues) || [])
+                .map((item) => item.key).filter(Boolean);
+            primary = keys.find((key) => key.type === "block");
+        }
+
+        // 1.6 主键字段名固定为「任务标题」：思源新建数据库默认叫「主键」
+        if (primary && primary.name !== "任务标题") {
+            try {
+                const txRes = await fetchSyncPost("/api/transactions", {
+                    reqId: Date.now(),
+                    session: PLUGIN_NAME,
+                    app: PLUGIN_NAME,
+                    transactions: [{
+                        doOperations: [{
+                            action: "updateAttrViewCol",
+                            id: primary.id,
+                            avID: ids.avID,
+                            name: "任务标题",
+                            type: "block",
+                        }],
+                        undoOperations: [],
+                    }],
+                });
+                if (txRes.code === 0) {
+                    primary.name = "任务标题";
+                    this.debugLog("primary key renamed: 任务标题");
+                }
+            } catch (e) {
+                // 改名失败忽略
+            }
+        }
+
         this.fieldIds = {};
         if (primary) {
             this.fieldIds["主键"] = primary.id;
@@ -1561,6 +1641,8 @@ class TodoWidgetPlugin extends Plugin {
         const orderOk = targetOrder.length === currentOrder.length &&
             targetOrder.every((id, index) => currentOrder[index] === id);
         if (orderOk && !created && !force) {
+            // 字段排版无需处理，但启动数据修复（空状态/旧状态/脏优先级/旧选项）每次都要跑
+            await this.runStartupRepairs(ids);
             return;
         }
 
@@ -1620,25 +1702,92 @@ class TodoWidgetPlugin extends Plugin {
             // 视图排版失败不影响字段补建
         }
 
-        // 5. 状态两态对齐：旧值先迁移（延迟/进行中 → 待处理，已取消 → 已完成）
+        // 5. 启动数据修复：状态/优先级归一 + 选项清理
+        await this.runStartupRepairs(ids);
+    }
+
+    /** 启动数据修复（幂等）：状态归一、优先级补齐、选项清理。每次启动都执行。 */
+    async runStartupRepairs(ids) {
+        // 5. 状态两态对齐：空值 / 旧值 / 脏值统一归一，已取消 → 已完成
         try {
             await this.migrateLegacyStatus(ids);
         } catch (e) {
             // 迁移失败不阻塞启动
         }
-
-        // 5.1 补齐空优先级：快速添加的旧任务没有优先级，行首色条缺失
+        // 5.1 补齐空 / 脏优先级：统一写「低」，保证行首色条完整
         try {
             await this.migrateLegacyPriority(ids);
         } catch (e) {
             // 补齐失败不阻塞启动
         }
-
-        // 6. 标准化状态/优先级选项（思源无公开接口，走内部事务 updateAttrViewColOption）
+        // 5.2 校验截止日期：非法时间戳清空
+        try {
+            await this.migrateInvalidDates(ids);
+        } catch (e) {
+            // 日期校验失败不阻塞启动
+        }
+        // 6. 标准化状态/优先级选项：先删除旧选项，再更新白名单
         try {
             await this.fixOptionColors(ids);
         } catch (e) {
             // 选项校正失败不影响功能
+        }
+    }
+
+    /**
+     * 启动时校验截止日期：非数字 / 非正数 / 超过 2100 的时间戳清空。
+     * 创建时间、更新时间是思源的 created / updated 系统字段，由内核维护，不需要校验。
+     */
+    async migrateInvalidDates(ids) {
+        let data;
+        try {
+            data = await this.readAttributeView(ids);
+        } catch (e) {
+            return;
+        }
+        const keyValues = (data && data.av && data.av.keyValues) || [];
+        const dueKV = keyValues.find((kv) => kv.key && kv.key.name === "截止日期");
+        const primaryKV = keyValues.find((kv) => kv.key && kv.key.type === "block");
+        if (!dueKV || !dueKV.key || !dueKV.key.id || !primaryKV) {
+            return;
+        }
+        const dueKeyID = dueKV.key.id;
+        const dueOf = (blockID) => {
+            for (const value of dueKV.values || []) {
+                if ((value.blockID || value.id) === blockID) {
+                    return value;
+                }
+            }
+            return null;
+        };
+        const maxTs = new Date(2100, 0, 1).getTime();
+        let fixed = 0;
+        for (const value of primaryKV.values || []) {
+            const blockID = value.blockID || value.id;
+            if (!blockID) {
+                continue;
+            }
+            const cell = dueOf(blockID);
+            const date = cell && cell.date;
+            if (!date || !date.isNotEmpty) {
+                continue;
+            }
+            const ts = Number(date.content);
+            if (Number.isFinite(ts) && ts > 0 && ts <= maxTs) {
+                continue;
+            }
+            try {
+                await this.setCell(ids, dueKeyID, blockID, {
+                    type: "date",
+                    date: {content: 0, isNotEmpty: false},
+                });
+                fixed += 1;
+            } catch (e) {
+                // 单条失败跳过
+            }
+        }
+        if (fixed > 0) {
+            console.log("[siyuan-todo-widget] 日期校验：清理 " + fixed + " 条非法截止日期");
         }
     }
 
@@ -1656,18 +1805,29 @@ class TodoWidgetPlugin extends Plugin {
         }
         const keyValues = (data && data.av && data.av.keyValues) || [];
         const statusKV = keyValues.find((kv) => kv.key && kv.key.name === STATUS_KEY_NAME);
-        if (!statusKV || !statusKV.key || !statusKV.key.id) {
+        const primaryKV = keyValues.find((kv) => kv.key && kv.key.type === "block");
+        if (!statusKV || !statusKV.key || !statusKV.key.id || !primaryKV) {
             return;
         }
         const statusKeyID = statusKV.key.id;
+        // 以主键行集合遍历：空状态的行不会出现在 statusKV.values 里
+        const statusOf = (blockID) => {
+            for (const value of statusKV.values || []) {
+                if ((value.blockID || value.id) === blockID) {
+                    return statusText(value);
+                }
+            }
+            return "";
+        };
         let migrated = 0;
-        for (const value of statusKV.values || []) {
+        for (const value of primaryKV.values || []) {
             const blockID = value.blockID || value.id;
             if (!blockID) {
                 continue;
             }
-            const current = statusText(value);
-            if (!current || current === STATUS_TODO || current === STATUS_DONE) {
+            const current = statusOf(blockID);
+            // 合法值跳过；空值 / 旧状态 / 脏值统一归一
+            if (current === STATUS_TODO || current === STATUS_DONE) {
                 continue;
             }
             const target = current === STATUS_CANCELLED ? STATUS_DONE : STATUS_TODO;
@@ -1715,7 +1875,12 @@ class TodoWidgetPlugin extends Plugin {
         let migrated = 0;
         for (const value of primaryKV.values || []) {
             const blockID = value.blockID || value.id;
-            if (!blockID || priorityOf(blockID)) {
+            if (!blockID) {
+                continue;
+            }
+            const current = priorityOf(blockID);
+            // 合法值跳过；空值或脏值（乱码等非「高/中/低」）统一写回「低」
+            if (current && VALID_PRIORITIES.indexOf(current) >= 0) {
                 continue;
             }
             try {
@@ -1747,28 +1912,51 @@ class TodoWidgetPlugin extends Plugin {
 
         const statusKey = keys.find((item) => item.name === STATUS_KEY_NAME);
         if (statusKey) {
+            const statusOptions = [
+                {name: "待处理", color: "3", desc: ""},
+                {name: "已完成", color: "4", desc: ""},
+            ];
+            // updateAttrViewColOptions 只合并不删除：旧选项（延迟/已取消/脏选项）先逐个移除
+            for (const option of statusKey.options || []) {
+                if (statusOptions.every((item) => item.name !== option.name)) {
+                    operations.push({
+                        action: "removeAttrViewColOption",
+                        id: statusKey.id,
+                        avID: ids.avID,
+                        data: option.name,
+                    });
+                }
+            }
             operations.push({
                 action: "updateAttrViewColOptions",
                 id: statusKey.id,
                 avID: ids.avID,
-                data: [
-                    {name: "待处理", color: "3", desc: ""},
-                    {name: "已完成", color: "4", desc: ""},
-                ],
+                data: statusOptions,
             });
         }
 
         const priorityKey = keys.find((item) => item.name === "优先级");
         if (priorityKey) {
+            const priorityOptions = [
+                {name: "高", color: "1", desc: ""},
+                {name: "中", color: "2", desc: ""},
+                {name: "低", color: "5", desc: ""},
+            ];
+            for (const option of priorityKey.options || []) {
+                if (priorityOptions.every((item) => item.name !== option.name)) {
+                    operations.push({
+                        action: "removeAttrViewColOption",
+                        id: priorityKey.id,
+                        avID: ids.avID,
+                        data: option.name,
+                    });
+                }
+            }
             operations.push({
                 action: "updateAttrViewColOptions",
                 id: priorityKey.id,
                 avID: ids.avID,
-                data: [
-                    {name: "高", color: "1", desc: ""},
-                    {name: "中", color: "2", desc: ""},
-                    {name: "低", color: "5", desc: ""},
-                ],
+                data: priorityOptions,
             });
         }
 
@@ -1832,15 +2020,17 @@ class TodoWidgetPlugin extends Plugin {
                     : {type: "date", date: {content: 0, isNotEmpty: false}});
             }
             if (payload.status) {
+                const status = pickStatus(payload.status);
                 await this.setCell(ids, fields[STATUS_KEY_NAME], id, {
                     type: "select",
-                    mSelect: [{content: payload.status, color: STATUS_COLORS[payload.status] || "1"}],
+                    mSelect: [{content: status, color: STATUS_COLORS[status] || "1"}],
                 });
             }
             if (payload.priority) {
+                const priority = pickPriority(payload.priority);
                 await this.setCell(ids, fields["优先级"], id, {
                     type: "select",
-                    mSelect: [{content: payload.priority, color: PRIORITY_COLORS[payload.priority] || "1"}],
+                    mSelect: [{content: priority, color: PRIORITY_COLORS[priority] || "1"}],
                 });
             }
             return this.getState();
@@ -2007,7 +2197,7 @@ class TodoWidgetPlugin extends Plugin {
             return;
         }
         const fields = this.fieldIds;
-        const statusValue = (payload && payload.status) || STATUS_TODO;
+        const statusValue = pickStatus((payload && payload.status) || STATUS_TODO);
         await this.setCell(ids, fields[STATUS_KEY_NAME], fresh.id, {
             type: "select",
             mSelect: [{content: statusValue, color: STATUS_COLORS[statusValue] || "1"}],
@@ -2022,9 +2212,10 @@ class TodoWidgetPlugin extends Plugin {
             }
         }
         if (payload && payload.priority) {
+            const priority = pickPriority(payload.priority);
             await this.setCell(ids, fields["优先级"], fresh.id, {
                 type: "select",
-                mSelect: [{content: payload.priority, color: PRIORITY_COLORS[payload.priority] || "1"}],
+                mSelect: [{content: priority, color: PRIORITY_COLORS[priority] || "1"}],
             });
         }
     }

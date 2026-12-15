@@ -505,6 +505,36 @@
   }
   .detail-done:hover { background: #3f8ae6; }
 
+  /* 关闭详情时检测到未保存修改：「放弃修改」确认 */
+  .discard-mask {
+    position: absolute; inset: 0; z-index: 60;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .discard-mask[hidden] { display: none; }
+  .discard-card {
+    width: 100%; max-width: 280px;
+    background: var(--panel-bg);
+    border: 1px solid var(--input-border);
+    border-radius: 12px;
+    padding: 18px 18px 14px;
+    box-shadow: var(--shadow);
+  }
+  .discard-title { font-size: 14.5px; font-weight: 600; color: var(--fg); }
+  .discard-hint { margin-top: 8px; font-size: 12.5px; color: var(--fg-dim); line-height: 1.5; }
+  .discard-actions { margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; }
+  .discard-actions button {
+    height: 30px; padding: 0 14px; border-radius: 7px;
+    border: 1px solid var(--input-border); background: transparent;
+    color: var(--fg); font-size: 12.5px; font-family: inherit; cursor: pointer;
+  }
+  .discard-actions button:hover { background: var(--hover); }
+  .discard-actions .discard-ok {
+    background: #f85149; border-color: #f85149; color: #fff; font-weight: 600;
+  }
+  .discard-actions .discard-ok:hover { background: #e5483f; }
+
   /* 设置面板 */
   .settings {
     position: absolute; inset: 0; z-index: 40;
@@ -579,10 +609,19 @@
     border-radius: 7px; border: 1px solid var(--input-border);
     background: transparent; color: var(--fg); font-size: 13px; cursor: pointer;
     font-family: inherit;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   }
+  .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
   .btn:hover { background: var(--hover); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.primary:hover { background: #3f8ae6; }
+  /* 检查并修复数据：橙色警示（会修改数据库中的字段与行值） */
+  .btn.warning { background: #d29922; border-color: #d29922; color: #fff; }
+  .btn.warning:hover { background: #b9861c; }
+  .btn.warning.success { background: #3fb950; border-color: #3fb950; }
+  .btn.warning.success:hover { background: #34a344; }
+  .btn.warning.fail { background: #f85149; border-color: #f85149; }
+  .btn.warning.fail:hover { background: #e5483f; }
 </style>
 </head>
 <body>
@@ -642,7 +681,6 @@
     </div>
 
     <div class="menu" id="menu" hidden>
-      <div data-act="refresh">刷新</div>
       <div data-act="settings">设置</div>
       <div data-act="hide">隐藏窗口</div>
     </div>
@@ -722,6 +760,18 @@
       </div>
     </div>
 
+    <!-- 关闭详情时检测到未保存修改：确认是否放弃 -->
+    <div class="discard-mask" id="discardMask" hidden>
+      <div class="discard-card">
+        <div class="discard-title">放弃未保存的修改？</div>
+        <div class="discard-hint">当前修改尚未保存，关闭后会丢失。</div>
+        <div class="discard-actions">
+          <button type="button" id="discardCancel">继续编辑</button>
+          <button type="button" class="discard-ok" id="discardOk">放弃修改</button>
+        </div>
+      </div>
+    </div>
+
     <div class="settings" id="settings" hidden>
       <h2>设置</h2>
       <div class="field">
@@ -741,7 +791,12 @@
         留空则为演示模式（不写入思源）。插件会自动补建任务字段并排版。<br>
         每 30 秒自动刷新，任务有变化才重绘。
       </div>
-      <button class="btn" id="initFieldsBtn" style="align-self:flex-start">初始化数据库字段</button>
+      <button class="btn warning" id="initFieldsBtn" style="align-self:flex-start">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+        </svg>
+        <span id="initFieldsText">检查并修复数据</span>
+      </button>
       <div class="actions">
         <button class="btn" id="settingsCancel">取消</button>
         <button class="btn primary" id="settingsSave">保存</button>
@@ -1198,13 +1253,10 @@
       return;
     }
     menu.hidden = true;
-    if (act === "refresh") {
-      lastSignature = "";
-      startRefreshSpin();
-      send("refresh");
-    } else if (act === "settings") {
+    if (act === "settings") {
       $("cfgBlockId").value = currentState.config.blockId || "";
       setThemeChoice(currentState.config.theme || "auto");
+      updateInitFieldsEnabled();
       settings.hidden = false;
     } else if (act === "hide") {
       send("hide");
@@ -1235,17 +1287,54 @@
     setThemeChoice(value);
     applyTheme(value === "auto" ? currentState.theme : value);
   });
+  let repairPending = false;
+  let repairResultTimer = null;
+  /** 修复结果反馈：按钮短暂变绿「修复完成」/ 变红「修复失败」，2.5s 后恢复 */
+  function showRepairResult(ok) {
+    const btn = $("initFieldsBtn");
+    if (!btn) {
+      return;
+    }
+    // 结果展示期间保持禁用，避免重复触发
+    btn.disabled = true;
+    btn.classList.remove("success", "fail");
+    btn.classList.add(ok ? "success" : "fail");
+    $("initFieldsText").textContent = ok ? "修复完成" : "修复失败";
+    clearTimeout(repairResultTimer);
+    repairResultTimer = setTimeout(() => {
+      btn.classList.remove("success", "fail");
+      $("initFieldsText").textContent = "检查并修复数据";
+      updateInitFieldsEnabled();
+    }, 2500);
+  }
   $("initFieldsBtn").addEventListener("click", () => {
     const btn = $("initFieldsBtn");
     btn.disabled = true;
-    btn.textContent = "初始化中…";
-    // 结果由主窗口推送 :update 后恢复按钮（这里只在收到更新时兜底恢复）
+    btn.classList.remove("success", "fail");
+    $("initFieldsText").textContent = "检查修复中…";
+    repairPending = true;
+    // 结果由主窗口推送 :update 后提示
     send("fields:init");
     setTimeout(() => {
-      btn.disabled = false;
-      btn.textContent = "初始化数据库字段";
+      if (!repairPending) {
+        return;
+      }
+      repairPending = false;
+      showRepairResult(false);
     }, 8000);
   });
+  /** 未填写数据库块 ID 时，「检查并修复数据」不可点击（演示模式无数据可修） */
+  function updateInitFieldsEnabled() {
+    const btn = $("initFieldsBtn");
+    if (!btn) {
+      return;
+    }
+    const hasBlock = Boolean($("cfgBlockId").value.trim());
+    btn.disabled = !hasBlock;
+    btn.title = hasBlock ? "" : "请先填写任务数据库块 ID";
+  }
+  $("cfgBlockId").addEventListener("input", updateInitFieldsEnabled);
+
   $("settingsSave").addEventListener("click", () => {
     const blockId = $("cfgBlockId").value.trim();
     const activeThemeBtn = $("cfgTheme").querySelector("button.active");
@@ -1258,8 +1347,13 @@
     if (event.key !== "Escape") {
       return;
     }
+    if (!discardMask.hidden) {
+      // 确认框打开时 Esc = 继续编辑
+      discardMask.hidden = true;
+      return;
+    }
     if (!detail.hidden) {
-      closeDetail(true);
+      requestCloseDetail();
       return;
     }
     if (!settings.hidden) {
@@ -1292,6 +1386,8 @@
   const detailPriority = $("detailPriority");
   let detailMode = "edit"; // edit | create
   let detailTaskId = null;
+  let detailSnapshot = null;
+  const discardMask = $("discardMask");
   let detailDueTs = 0;
   let calYear = 0;
   let calMonth = 0;
@@ -1493,8 +1589,33 @@
       $("detailDone").textContent = "添加";
     }
     detail.classList.remove("closing");
+    // 记录打开时的初始值，用于关闭时判断是否有未保存修改
+    snapshotDetail();
     detail.hidden = false;
     setTimeout(() => detailTitle.focus(), 60);
+  }
+
+  /** 记录详情打开时的初始值 */
+  function snapshotDetail() {
+    detailSnapshot = {
+      title: detailTitle.value,
+      content: detailContent.value,
+      dueDate: detailDueTs,
+      priority: detailPriorityValue,
+      status: detailStatusValue
+    };
+  }
+
+  /** 是否有未保存的修改 */
+  function hasDetailChanges() {
+    if (!detailSnapshot) {
+      return false;
+    }
+    return detailTitle.value !== detailSnapshot.title ||
+      detailContent.value !== detailSnapshot.content ||
+      detailDueTs !== detailSnapshot.dueDate ||
+      detailPriorityValue !== detailSnapshot.priority ||
+      detailStatusValue !== detailSnapshot.status;
   }
 
   /** 播放详情退出动画，结束后隐藏；兜底 400ms 防止 animationend 丢失 */
@@ -1519,6 +1640,7 @@
     if (detail.hidden) {
       return;
     }
+    discardMask.hidden = true;
     closeCalendar();
     resetDeleteConfirm();
     const payload = {
@@ -1627,11 +1749,36 @@
   });
   detailPriority.addEventListener("click", (event) => {
     event.stopPropagation();
-    const order = ["高", "中", "低"];
+    const order = ["低", "中", "高"];
     const index = order.indexOf(detailPriorityValue);
     setPriority(order[(index + 1) % order.length]);
   });
-  detailBack.addEventListener("click", () => closeDetail(true));
+  // 返回 / Esc：无修改直接关闭；有修改先确认是否放弃
+  function requestCloseDetail() {
+    if (detail.hidden || detail.classList.contains("closing")) {
+      return;
+    }
+    if (!hasDetailChanges()) {
+      closeDetail(false);
+      return;
+    }
+    discardMask.hidden = false;
+  }
+
+  detailBack.addEventListener("click", requestCloseDetail);
+  $("discardCancel").addEventListener("click", () => {
+    discardMask.hidden = true;
+  });
+  $("discardOk").addEventListener("click", () => {
+    discardMask.hidden = true;
+    closeDetail(false);
+  });
+  // 点遮罩空白处 = 继续编辑
+  discardMask.addEventListener("click", (event) => {
+    if (event.target === discardMask) {
+      discardMask.hidden = true;
+    }
+  });
   // 状态两态点击切换：待处理 ⇄ 已完成（与优先级旗同样的单键循环）
   statusSelect.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1782,11 +1929,10 @@
       if (refreshPending) {
         showRefreshResult(state.mode !== "error");
       }
-      // 初始化完成（任何推送）后恢复按钮
-      const initBtn = $("initFieldsBtn");
-      if (initBtn && initBtn.disabled) {
-        initBtn.disabled = false;
-        initBtn.textContent = "初始化数据库字段";
+      // 修复结果提示（点击「检查并修复数据」后）
+      if (repairPending) {
+        repairPending = false;
+        showRepairResult(!state.error);
       }
     }
   });
