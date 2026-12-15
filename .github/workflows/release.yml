@@ -44,8 +44,8 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::release $TAG already exists"
-            exit 1
+            echo "::notice::release $TAG already exists, skipping"
+            exit 0
           fi
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             gh release create "$TAG" dist/package.zip --title "$TAG" --notes-file dist/release-notes.md --verify-tag
